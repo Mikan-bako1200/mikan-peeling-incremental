@@ -394,7 +394,8 @@
 
       cmp(other) {
         const b = BN.from(other);
-        if (this.m === 0 && b.m === 0) return 0;
+        if (this.m === 0) return b.m === 0 ? 0 : (b.m > 0 ? -1 : 1);
+        if (b.m === 0) return this.m > 0 ? 1 : -1;
         if (this.m > 0 && b.m <= 0) return 1;
         if (this.m < 0 && b.m >= 0) return -1;
         if (this.e !== b.e) return (this.e > b.e ? 1 : -1) * (this.m > 0 ? 1 : -1);
@@ -418,7 +419,15 @@
         return new BN(this.m / Math.pow(10, -diff) + b.m, b.e);
       }
 
-      sub(other) { return this.add(new BN(-BN.from(other).m, BN.from(other).e)); }
+      sub(other) {
+        const b = BN.from(other);
+        const aNum = this.toNumber();
+        const bNum = b.toNumber();
+        if (Number.isSafeInteger(aNum) && Number.isSafeInteger(bNum)) {
+          return BN.from(aNum - bNum);
+        }
+        return this.add(new BN(-b.m, b.e));
+      }
 
       mul(other) {
         const b = BN.from(other);
@@ -428,6 +437,8 @@
 
       pow(expNum) {
         if (this.m <= 0) return new BN(0, 0);
+        if (expNum === 0) return new BN(1, 0);
+        if (expNum === 1) return this.clone();
         const log10Val = (Math.log10(this.m) + this.e) * expNum;
         if (!Number.isFinite(log10Val)) return new BN(0, 0);
         const newE = Math.floor(log10Val);
@@ -643,11 +654,12 @@
       if (mode === 'max') {
         let count = 0;
         let total = new BN(0, 0);
+        const availableYen = state.yen.floor();
         const maxIter = 5000;
         while (count < maxIter) {
           const nextCost = getUpgradeCost(def, startLvl + count);
           const nextTotal = total.add(nextCost).floor();
-          if (state.yen.gte(nextTotal)) {
+          if (availableYen.gte(nextTotal)) {
             total = nextTotal;
             count++;
           } else {
@@ -660,16 +672,23 @@
 
       const n = Math.max(1, Number(mode) || 1);
       const cost = getUpgradeBulkCost(def, n);
-      return { count: n, cost, canAfford: state.yen.gte(cost) };
+      return { count: n, cost, canAfford: state.yen.floor().gte(cost) };
     }
 
     /*************************************************************************
      * 4. Core Actions
      *************************************************************************/
+    function spendYen(cost) {
+      const availableYen = state.yen.floor();
+      const amount = BN.from(cost).floor();
+      if (availableYen.lt(amount)) return false;
+      state.yen = availableYen.sub(amount).floor();
+      return true;
+    }
+
     function buyStock() {
       const cost = getBuyCost();
-      if (state.yen.lt(cost)) return false;
-      state.yen = state.yen.sub(cost);
+      if (!spendYen(cost)) return false;
       state.rawMikan = state.rawMikan.add(getBuyBatchSize());
       return true;
     }
@@ -727,8 +746,7 @@
       const def = UPGRADE_DEFS.find(u => u.id === id);
       if (!def) return false;
       const info = getUpgradeBulkInfo(def, count);
-      if (!info.canAfford || info.count <= 0) return false;
-      state.yen = state.yen.sub(info.cost);
+      if (!info.canAfford || info.count <= 0 || !spendYen(info.cost)) return false;
       state.upgrades[id] += info.count;
       renderStats();
       renderUpgradesTable();
@@ -740,8 +758,7 @@
       let boughtAny = false;
       for (const def of UPGRADE_DEFS) {
         const info = getUpgradeBulkInfo(def, buyAmount);
-        if (info.canAfford && info.count > 0) {
-          state.yen = state.yen.sub(info.cost);
+        if (info.canAfford && info.count > 0 && spendYen(info.cost)) {
           state.upgrades[def.id] += info.count;
           boughtAny = true;
         }
