@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>みかん剥きインフレ | Mikan Peeling Incremental</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 20% 15%, rgba(30, 58, 138, 0.25), transparent 45%),
+        radial-gradient(circle at 80% 25%, rgba(15, 23, 42, 0.85), transparent 55%),
+        linear-gradient(180deg, #060913 0%, #0b1120 60%, #070a14 100%);
+      color: #f1f5f9;
+      font-family: 'Inter', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', system-ui, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .num-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .mikan-btn {
+      transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s ease;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .mikan-btn:active {
+      transform: scale(0.92);
+      filter: brightness(1.08);
+    }
+    .mikan-pop {
+      animation: mikanBounce 0.15s ease-out;
+    }
+    @keyframes mikanBounce {
+      0% { transform: scale(0.92); }
+      55% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+
+    .float-popup {
+      position: absolute;
+      pointer-events: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 800;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+      animation: floatUp 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      z-index: 40;
+      white-space: nowrap;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -56px) scale(1.15); }
+    }
+
+    .action-btn {
+      transition: transform 0.08s ease, background-color 0.15s ease, filter 0.15s ease;
+      touch-action: manipulation;
+      cursor: pointer;
+    }
+    .action-btn:active:not(:disabled) {
+      transform: translateY(1px) scale(0.98);
+    }
+    .action-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      filter: grayscale(0.45);
+    }
+
+    /* Sticky table header & custom scrollbars */
+    .table-scroll thead th {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #0f172a;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+  </style>
+</head>
+<body class="flex flex-col lg:h-screen lg:overflow-hidden">
+
+  <!-- Header: Title + Economy Summary + Unlabeled Notation Switch + Save / Reset -->
+  <header class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#060913]/95 border-b border-slate-800 z-20">
+    <div class="flex flex-wrap items-center gap-3">
+      <span class="text-base sm:text-lg font-black tracking-tight text-amber-300">🍊 みかん剥きインフレ</span>
+      <div class="flex items-center gap-2 text-[11px] num-mono bg-slate-900/90 border border-slate-800 rounded-md px-2.5 py-1">
+        <span class="text-slate-400">原価:<strong id="topUnitCost" class="text-slate-200 ml-0.5">¥30</strong></span>
+        <span class="text-slate-700">|</span>
+        <span class="text-slate-400">売価:<strong id="topUnitPrice" class="text-emerald-300 ml-0.5">¥100</strong></span>
+        <span class="text-slate-700">|</span>
+        <span class="text-slate-400">利益:<strong id="topUnitProfit" class="text-amber-300 ml-0.5">+¥70</strong></span>
+        <span class="text-slate-700">|</span>
+        <span class="text-slate-400">速度:<strong id="topSpeed" class="text-sky-300 ml-0.5">0/s</strong></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- ラベルなし表記切り替えスイッチ: e表記 ⇄ K/M/B/T -->
+      <button id="notationToggleBtn" type="button"
+        class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-100 transition num-mono">
+        e表記
+      </button>
+      <button id="saveBtn" type="button"
+        class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-emerald-300 transition">
+        保存
+      </button>
+      <button id="resetBtn" type="button"
+        class="px-3 py-1 rounded-md bg-slate-800 hover:bg-rose-950/80 border border-slate-600 hover:border-rose-500/60 text-xs font-bold text-rose-300 transition">
+        初期化
+      </button>
+    </div>
+  </header>
+
+  <!-- Main 2-Column Layout -->
+  <main class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-y-auto lg:overflow-hidden">
+
+    <!-- LEFT: Main Area (Money, Inventory Stats, Tappable Mikan SVG, Progress Bars, Buy/Sell) -->
+    <section class="lg:col-span-5 xl:col-span-5 flex flex-col justify-between gap-3 bg-[#0d1424]/90 border border-slate-800 rounded-2xl p-4 min-h-0">
+      <div class="flex flex-col gap-2.5">
+        <div class="text-center bg-slate-950/70 border border-slate-800 rounded-xl py-2.5 px-3">
+          <div class="text-[11px] font-bold text-slate-400">所持金</div>
+          <div id="statYen" class="num-mono text-3xl sm:text-4xl font-black text-emerald-300 truncate">¥300</div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 text-center num-mono">
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
+            <div class="text-[10px] font-sans text-slate-400">原価 / 個</div>
+            <div id="statUnitCost" class="text-xs font-extrabold text-slate-200 truncate">¥30</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
+            <div class="text-[10px] font-sans text-slate-400">売価 / 個</div>
+            <div id="statUnitPrice" class="text-xs font-extrabold text-emerald-300 truncate">¥100</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
+            <div class="text-[10px] font-sans text-slate-400">利益 / 個</div>
+            <div id="statUnitProfit" class="text-xs font-extrabold text-amber-300 truncate">+¥70</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
+            <div class="text-[10px] font-sans text-slate-400">未剥き在庫</div>
+            <div id="statRaw" class="text-xs font-extrabold text-orange-300 truncate">10</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
+            <div class="text-[10px] font-sans text-slate-400">剥き済み</div>
+            <div id="statPeeled" class="text-xs font-extrabold text-amber-200 truncate">0</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
+            <div class="text-[10px] font-sans text-slate-400">秒間速度</div>
+            <div id="statSpeed" class="text-xs font-extrabold text-sky-300 truncate">0/s</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Mikan SVG (No glowing/rotating decorative circle) -->
+      <div id="mikanStage" class="relative w-36 h-36 sm:w-44 sm:h-44 mx-auto flex items-center justify-center my-1">
+        <button id="mikanTapBtn" type="button" class="mikan-btn relative z-10 w-32 h-32 sm:w-40 sm:h-40 rounded-full flex items-center justify-center focus:outline-none" aria-label="みかんを剥く">
+          <svg viewBox="0 0 180 180" class="w-full h-full drop-shadow-[0_8px_18px_rgba(249,115,22,0.22)]">
+            <defs>
+              <radialGradient id="mikanBodyGrad" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stop-color="#fdba74" />
+                <stop offset="45%" stop-color="#f97316" />
+                <stop offset="100%" stop-color="#c2410c" />
+              </radialGradient>
+            </defs>
+            <ellipse cx="90" cy="98" rx="68" ry="58" fill="url(#mikanBodyGrad)" />
+            <circle cx="62" cy="88" r="2.2" fill="#9a3412" opacity="0.28"/>
+            <circle cx="78" cy="122" r="2.5" fill="#9a3412" opacity="0.24"/>
+            <circle cx="118" cy="96" r="2.2" fill="#9a3412" opacity="0.26"/>
+            <circle cx="104" cy="128" r="2" fill="#9a3412" opacity="0.25"/>
+            <circle cx="132" cy="112" r="2.4" fill="#9a3412" opacity="0.22"/>
+            <circle cx="52" cy="112" r="2" fill="#9a3412" opacity="0.22"/>
+            <ellipse cx="64" cy="74" rx="20" ry="11" fill="#ffedd5" opacity="0.4" transform="rotate(-22 64 74)" />
+            <path d="M90 42 C82 32, 68 31, 60 39 C70 43, 81 44, 90 42Z" fill="#22c55e" />
+            <path d="M90 42 C98 29, 114 27, 124 36 C113 42, 100 44, 90 42Z" fill="#4ade80" />
+            <ellipse cx="90" cy="43" rx="10" ry="4.5" fill="#15803d" />
+            <rect x="86.5" y="29" width="7" height="15" rx="3.5" fill="#78350f" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Progress Bars & Horizontal Buy/Sell Buttons -->
+      <div class="flex flex-col gap-2.5">
+        <div>
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 mb-1">
+            <span>手動剥き進捗（4タップで1個）</span>
+            <span id="peelProgressText" class="num-mono text-amber-300">0/4</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+            <div id="peelProgressBar" class="h-full bg-amber-500 transition-all duration-100 rounded-full" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 mb-1">
+            <span>自動皮むき機</span>
+            <span id="autoPeelProgressText" class="num-mono text-sky-300">未導入</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+            <div id="autoPeelProgressBar" class="h-full bg-sky-500 transition-all duration-75 rounded-full" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="buyStockBtn" type="button"
+            class="action-btn py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 border border-amber-400/40 text-white font-extrabold flex flex-col items-center justify-center leading-tight">
+            <span class="text-xs sm:text-sm">📦 仕入れ</span>
+            <span id="buyStockBtnSub" class="num-mono text-[11px] text-amber-100 mt-0.5">+10個 (¥300)</span>
+          </button>
+
+          <button id="sellAllBtn" type="button"
+            class="action-btn py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/40 text-white font-extrabold flex flex-col items-center justify-center leading-tight">
+            <span class="text-xs sm:text-sm">💰 売却</span>
+            <span id="sellAllBtnSub" class="num-mono text-[11px] text-emerald-100 mt-0.5">全売却 (¥0)</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Unified Dark Tables (2 Tabs: ⚡強化 / ⚙️自動化) -->
+    <section class="lg:col-span-7 xl:col-span-7 flex flex-col bg-[#0d1424]/90 border border-slate-800 rounded-2xl overflow-hidden min-h-0">
+      <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-2 border-b border-slate-800 bg-[#0a101d]">
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-panel-tab="upgrades"
+            class="panel-tab-btn px-4 py-1.5 rounded-lg text-xs font-extrabold transition bg-slate-700 text-white border border-slate-500">
+            ⚡強化
+          </button>
+          <button type="button" data-panel-tab="automation"
+            class="panel-tab-btn px-4 py-1.5 rounded-lg text-xs font-extrabold transition bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200">
+            ⚙️自動化
+          </button>
+        </div>
+
+        <div id="bulkControls" class="flex flex-wrap items-center gap-1">
+          <button type="button" data-amount="1" class="buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-amber-500 text-slate-950">×1</button>
+          <button type="button" data-amount="5" class="buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-slate-800 text-slate-300 hover:bg-slate-700">×5</button>
+          <button type="button" data-amount="10" class="buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-slate-800 text-slate-300 hover:bg-slate-700">×10</button>
+          <button type="button" data-amount="25" class="buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-slate-800 text-slate-300 hover:bg-slate-700">×25</button>
+          <button type="button" data-amount="50" class="buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-slate-800 text-slate-300 hover:bg-slate-700">×50</button>
+          <button type="button" data-amount="max" class="buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-slate-800 text-slate-300 hover:bg-slate-700">最大</button>
+          <button id="buyAllBtn" type="button"
+            class="action-btn ml-1 px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-extrabold text-white">
+            すべて購入
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab: ⚡強化 -->
+      <div id="panel-upgrades" class="panel-content flex-1 min-h-0 overflow-y-auto table-scroll">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-800 text-[11px] text-slate-400">
+              <th class="py-2.5 px-3 font-bold">項目</th>
+              <th class="py-2.5 px-2 font-bold text-center w-16">Lv</th>
+              <th class="py-2.5 px-2 font-bold">効果</th>
+              <th class="py-2.5 px-2 font-bold text-right">コスト</th>
+              <th class="py-2.5 px-3 font-bold text-right w-24">購入</th>
+            </tr>
+          </thead>
+          <tbody id="upgradesTableBody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab: ⚙️自動化 -->
+      <div id="panel-automation" class="panel-content hidden flex-1 min-h-0 overflow-y-auto table-scroll">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-800 text-[11px] text-slate-400">
+              <th class="py-2.5 px-3 font-bold">機能</th>
+              <th class="py-2.5 px-2 font-bold">解放条件・状態</th>
+              <th class="py-2.5 px-3 font-bold text-right w-24">切替</th>
+            </tr>
+          </thead>
+          <tbody id="automationTableBody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Offline Progress Modal -->
+  <div id="offlineModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm bg-[#0f172a] border border-slate-700 rounded-2xl p-5 shadow-2xl text-center">
+      <div class="text-3xl mb-2">🍊</div>
+      <h3 class="text-lg font-extrabold text-amber-200">おかえりなさい！</h3>
+      <p class="text-xs text-slate-300 mt-1">放置している間も自動サイクルが稼働していました。</p>
+      <div class="bg-slate-950/70 rounded-xl p-3 my-4 text-left text-xs flex flex-col gap-1.5 border border-slate-800">
+        <div class="flex justify-between">
+          <span class="text-slate-400">経過時間</span>
+          <span id="offlineTimeText" class="num-mono font-bold text-orange-200">0秒</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">獲得所持金</span>
+          <span id="offlineYenText" class="num-mono font-bold text-emerald-300">+¥0</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">処理みかん数</span>
+          <span id="offlineMikanText" class="num-mono font-bold text-amber-300">+0</span>
+        </div>
+      </div>
+      <button id="closeOfflineBtn" type="button"
+        class="action-btn w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold">
+        受け取って再開
+      </button>
+    </div>
+  </div>
+
+  <!-- Custom Confirm Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm bg-[#0f172a] border border-rose-500/40 rounded-2xl p-5 shadow-2xl text-center">
+      <h3 id="confirmTitle" class="text-base font-extrabold text-rose-200">確認</h3>
+      <p id="confirmMessage" class="text-xs text-slate-300 mt-2 leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-2 mt-5">
+        <button id="confirmCancelBtn" type="button" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold">キャンセル</button>
+        <button id="confirmOkBtn" type="button" class="py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 border border-slate-600 text-xs font-bold text-slate-100 shadow-xl opacity-0 pointer-events-none transition-opacity duration-200">
+    保存しました
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. BigNumber Class ({ m: mantissa, e: exponent })
+     *************************************************************************/
+    class BN {
+      constructor(m = 0, e = 0) {
+        if (m instanceof BN) {
+          this.m = m.m;
+          this.e = m.e;
+        } else {
+          this.m = Number(m) || 0;
+          this.e = Number(e) || 0;
+        }
+        this.normalize();
+      }
+
+      static from(val) {
+        if (val instanceof BN) return new BN(val.m, val.e);
+        if (typeof val === 'object' && val !== null && 'm' in val && 'e' in val) {
+          return new BN(val.m, val.e);
+        }
+        const n = Number(val);
+        if (!Number.isFinite(n) || n === 0) return new BN(0, 0);
+        return new BN(n, 0);
+      }
+
+      static min(a, b) {
+        const ba = BN.from(a);
+        const bb = BN.from(b);
+        return ba.lte(bb) ? ba : bb;
+      }
+
+      normalize() {
+        if (!Number.isFinite(this.m) || !Number.isFinite(this.e) || this.m === 0) {
+          this.m = 0;
+          this.e = 0;
+          return this;
+        }
+        const absM = Math.abs(this.m);
+        if (absM >= 10 || absM < 1) {
+          const shift = Math.floor(Math.log10(absM));
+          this.m /= Math.pow(10, shift);
+          this.e += shift;
+        }
+        if (this.m === 0) this.e = 0;
+        return this;
+      }
+
+      clone() { return new BN(this.m, this.e); }
+
+      cmp(other) {
+        const b = BN.from(other);
+        if (this.m === 0 && b.m === 0) return 0;
+        if (this.m > 0 && b.m <= 0) return 1;
+        if (this.m < 0 && b.m >= 0) return -1;
+        if (this.e !== b.e) return (this.e > b.e ? 1 : -1) * (this.m > 0 ? 1 : -1);
+        if (Math.abs(this.m - b.m) < 1e-12) return 0;
+        return this.m > b.m ? 1 : -1;
+      }
+
+      gte(other) { return this.cmp(other) >= 0; }
+      gt(other) { return this.cmp(other) > 0; }
+      lte(other) { return this.cmp(other) <= 0; }
+      lt(other) { return this.cmp(other) < 0; }
+
+      add(other) {
+        const b = BN.from(other);
+        if (this.m === 0) return b.clone();
+        if (b.m === 0) return this.clone();
+        const diff = this.e - b.e;
+        if (diff > 15) return this.clone();
+        if (diff < -15) return b.clone();
+        if (diff >= 0) return new BN(this.m + b.m / Math.pow(10, diff), this.e);
+        return new BN(this.m / Math.pow(10, -diff) + b.m, b.e);
+      }
+
+      sub(other) { return this.add(new BN(-BN.from(other).m, BN.from(other).e)); }
+
+      mul(other) {
+        const b = BN.from(other);
+        if (this.m === 0 || b.m === 0) return new BN(0, 0);
+        return new BN(this.m * b.m, this.e + b.e);
+      }
+
+      pow(expNum) {
+        if (this.m <= 0) return new BN(0, 0);
+        const log10Val = (Math.log10(this.m) + this.e) * expNum;
+        if (!Number.isFinite(log10Val)) return new BN(0, 0);
+        const newE = Math.floor(log10Val);
+        const newM = Math.pow(10, log10Val - newE);
+        return new BN(newM, newE);
+      }
+
+      floor() {
+        if (this.e < 0) return new BN(0, 0);
+        if (this.e >= 15) return this.clone();
+        return BN.from(Math.floor(this.toNumber()));
+      }
+
+      toNumber() {
+        if (this.m === 0) return 0;
+        if (this.e > 307) return Infinity;
+        if (this.e < -307) return 0;
+        return this.m * Math.pow(10, this.e);
+      }
+    }
+
+    function formatBN(val, notationMode = state.notationMode, decimals = 2) {
+      const b = BN.from(val);
+      if (b.m === 0) return '0';
+
+      // 1e303以上は表示設定に関係なく科学表記
+      const forceScientific = b.e >= 303;
+
+      if (notationMode === 'suffix' && !forceScientific) {
+        if (b.e >= 0 && b.e < 3) {
+          return Math.floor(b.toNumber()).toLocaleString('en-US');
+        }
+
+        const suffixes = [
+          '', 'K', 'M', 'B', 'T', 'Qa',
+          'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'
+        ];
+
+        const tier = Math.floor(b.e / 3);
+
+        if (tier >= 1 && tier < suffixes.length) {
+          const scaled = b.m * Math.pow(10, b.e - tier * 3);
+          return `${scaled.toFixed(decimals)}${suffixes[tier]}`;
+        }
+      }
+
+      // 100万未満は整数表示
+      if (b.e >= 0 && b.e < 6) {
+        return Math.floor(b.toNumber()).toLocaleString('en-US');
+      }
+
+      // 科学表記
+      const sign = b.e >= 0 ? '+' : '';
+      return `${b.m.toFixed(decimals)}e${sign}${b.e}`;
+    }
+
+    /*************************************************************************
+     * 2. Game Data & State
+     *************************************************************************/
+    const SAVE_KEY = 'mikan_peeling_incremental_v3';
+
+    function createDefaultState() {
+      return {
+        yen: new BN(300, 0),
+        rawMikan: new BN(10, 0),
+        peeledMikan: new BN(0, 0),
+        totalYenEarned: new BN(0, 0),
+        totalMikanPeeled: new BN(0, 0),
+
+        upgrades: {
+          buyBatch: 0,
+          peelSpeed: 0,
+          sellPrice: 0,
+          autoPeel: 0,
+          autoBuy: 0,
+          autoSell: 0,
+          expBoost: 0
+        },
+
+        autoEnabled: {
+          buy: true,
+          peel: true,
+          sell: true,
+          upgrade: false
+        },
+        autoUpgradeUnlocked: false,
+
+        notationMode: 'sci', // 'sci' (e表記) | 'suffix' (K/M/B/T)
+        lastSavedTime: Date.now()
+      };
+    }
+
+    let state = createDefaultState();
+    let peelProgress = 0;
+    const PEEL_TAPS_REQUIRED = 4;
+    let buyAmount = 1; // 1, 5, 10, 25, 50, 'max'
+    let activePanelTab = 'upgrades';
+    let lastPeelSpeedPerSec = new BN(0, 0);
+
+    const UPGRADE_DEFS = [
+      {
+        id: 'buyBatch',
+        name: '仕入れ量アップ',
+        baseCost: new BN(4, 2),
+        costScale: 1.55,
+        effectText: (lvl) => `×${formatBN(new BN(1.65, 0).pow(lvl))}`
+      },
+      {
+        id: 'peelSpeed',
+        name: '剥き速度アップ',
+        baseCost: new BN(3, 2),
+        costScale: 1.5,
+        effectText: (lvl) => `×${formatBN(new BN(1.6, 0).pow(lvl))}`
+      },
+      {
+        id: 'sellPrice',
+        name: '売却単価アップ',
+        baseCost: new BN(3.5, 2),
+        costScale: 1.6,
+        effectText: (lvl) => `×${formatBN(new BN(1.75, 0).pow(lvl))}`
+      },
+      {
+        id: 'autoPeel',
+        name: '自動皮むき機',
+        baseCost: new BN(8, 2),
+        costScale: 1.75,
+        effectText: (lvl) => {
+          if (lvl === 0) return '未導入';
+          const rate = getAutoPeelRate().toNumber();
+          if (rate < 1) return `${rate.toFixed(2)}/s (${(1 / rate).toFixed(1)}s)`;
+          return `${formatBN(getAutoPeelRate())}/s`;
+        }
+      },
+      {
+        id: 'autoBuy',
+        name: '自動仕入れライン',
+        baseCost: new BN(1.5, 3),
+        costScale: 1.8,
+        effectText: (lvl) => lvl === 0 ? '未導入' : `${formatBN(getAutoBuyRate())} 回/s`
+      },
+      {
+        id: 'autoSell',
+        name: '自動出荷システム',
+        baseCost: new BN(2.5, 3),
+        costScale: 1.85,
+        effectText: (lvl) => lvl === 0 ? '未導入' : `${formatBN(lvl * 1.5)} 回/s`
+      },
+      {
+        id: 'expBoost',
+        name: '指数ブースト',
+        baseCost: new BN(2.5, 5),
+        costScale: 3.5,
+        effectText: (lvl) => `^${(1 + lvl * 0.08).toFixed(2)}`
+      }
+    ];
+
+    /*************************************************************************
+     * 3. Economy Math
+     *************************************************************************/
+    function getTotalExponent() {
+      return 1 + state.upgrades.expBoost * 0.08;
+    }
+
+    function getBuyBatchSize() {
+      return new BN(10, 0).mul(new BN(1.65, 0).pow(state.upgrades.buyBatch)).floor();
+    }
+
+    function getUnitBuyCost() {
+      return new BN(30, 0).mul(new BN(1.06, 0).pow(state.upgrades.buyBatch)).floor();
+    }
+
+    function getBuyCost() {
+      return getBuyBatchSize().mul(getUnitBuyCost()).floor();
+    }
+
+    function getPeelPower() {
+      const base = new BN(1, 0).mul(new BN(1.6, 0).pow(state.upgrades.peelSpeed));
+      return base.pow(Math.min(1.35, 1 + (getTotalExponent() - 1) * 0.25)).floor();
+    }
+
+    function getSellPricePerOne() {
+      const base = new BN(100, 0).mul(new BN(1.75, 0).pow(state.upgrades.sellPrice));
+      return base.pow(getTotalExponent()).floor();
+    }
+
+    // Lv.1 = 4秒/個 (0.25個/秒)
+    function getAutoPeelRate() {
+      const lv = state.upgrades.autoPeel;
+      if (lv <= 0) return new BN(0, 0);
+      return BN.from(0.25 * Math.pow(1.45, lv - 1));
+    }
+
+    function getAutoBuyRate() {
+      if (state.upgrades.autoBuy <= 0) return new BN(0, 0);
+      return new BN(state.upgrades.autoBuy, 0).mul(1.2);
+    }
+
+    function getUpgradeCost(def, level = state.upgrades[def.id]) {
+      return def.baseCost.mul(new BN(def.costScale, 0).pow(level)).floor();
+    }
+
+    function getUpgradeBulkCost(def, count = buyAmount) {
+      const startLvl = state.upgrades[def.id];
+      let total = new BN(0, 0);
+      for (let i = 0; i < count; i++) {
+        total = total.add(getUpgradeCost(def, startLvl + i));
+      }
+      return total.floor();
+    }
+
+    function getUpgradeBulkInfo(def, mode = buyAmount) {
+      const startLvl = state.upgrades[def.id];
+      if (mode === 'max') {
+        let count = 0;
+        let total = new BN(0, 0);
+        const maxIter = 5000;
+        while (count < maxIter) {
+          const nextCost = getUpgradeCost(def, startLvl + count);
+          const nextTotal = total.add(nextCost).floor();
+          if (state.yen.gte(nextTotal)) {
+            total = nextTotal;
+            count++;
+          } else {
+            break;
+          }
+        }
+        if (count === 0) return { count: 0, cost: getUpgradeCost(def, startLvl), canAfford: false };
+        return { count, cost: total, canAfford: true };
+      }
+
+      const n = Math.max(1, Number(mode) || 1);
+      const cost = getUpgradeBulkCost(def, n);
+      return { count: n, cost, canAfford: state.yen.gte(cost) };
+    }
+
+    /*************************************************************************
+     * 4. Core Actions
+     *************************************************************************/
+    function buyStock() {
+      const cost = getBuyCost();
+      if (state.yen.lt(cost)) return false;
+      state.yen = state.yen.sub(cost);
+      state.rawMikan = state.rawMikan.add(getBuyBatchSize());
+      return true;
+    }
+
+    function peelMikan(amount, isManual = false, clickEvent = null) {
+      if (state.rawMikan.m === 0) return new BN(0, 0);
+      const peeled = BN.min(state.rawMikan, BN.from(amount).floor()).floor();
+      if (peeled.m === 0) return new BN(0, 0);
+
+      state.rawMikan = state.rawMikan.sub(peeled);
+      state.peeledMikan = state.peeledMikan.add(peeled);
+      state.totalMikanPeeled = state.totalMikanPeeled.add(peeled);
+
+      if (isManual) {
+        const btn = document.getElementById('mikanTapBtn');
+        btn.classList.remove('mikan-pop');
+        void btn.offsetWidth;
+        btn.classList.add('mikan-pop');
+        spawnPopup(`+${formatBN(peeled)}`, '#fdba74', clickEvent);
+      }
+      return peeled;
+    }
+
+    function handleManualPeelTap(clickEvent = null) {
+      if (state.rawMikan.m === 0) {
+        spawnPopup('在庫切れ', '#fca5a5', clickEvent);
+        return;
+      }
+
+      peelProgress += 1;
+      const btn = document.getElementById('mikanTapBtn');
+      btn.classList.remove('mikan-pop');
+      void btn.offsetWidth;
+      btn.classList.add('mikan-pop');
+
+      if (peelProgress >= PEEL_TAPS_REQUIRED) {
+        peelProgress = 0;
+        peelMikan(getPeelPower(), true, clickEvent);
+      } else {
+        spawnPopup(`${peelProgress}/${PEEL_TAPS_REQUIRED}`, '#fde68a', clickEvent);
+      }
+      renderStats();
+    }
+
+    function sellAllPeeled() {
+      if (state.peeledMikan.m === 0) return new BN(0, 0);
+      const gained = state.peeledMikan.mul(getSellPricePerOne()).floor();
+      state.peeledMikan = new BN(0, 0);
+      state.yen = state.yen.add(gained);
+      state.totalYenEarned = state.totalYenEarned.add(gained);
+      return gained;
+    }
+
+    function buyUpgrade(id, count = buyAmount) {
+      const def = UPGRADE_DEFS.find(u => u.id === id);
+      if (!def) return false;
+      const info = getUpgradeBulkInfo(def, count);
+      if (!info.canAfford || info.count <= 0) return false;
+      state.yen = state.yen.sub(info.cost);
+      state.upgrades[id] += info.count;
+      renderStats();
+      renderUpgradesTable();
+      renderAutomationTable();
+      return true;
+    }
+
+    function buyAllAffordable() {
+      let boughtAny = false;
+      for (const def of UPGRADE_DEFS) {
+        const info = getUpgradeBulkInfo(def, buyAmount);
+        if (info.canAfford && info.count > 0) {
+          state.yen = state.yen.sub(info.cost);
+          state.upgrades[def.id] += info.count;
+          boughtAny = true;
+        }
+      }
+      showToast(boughtAny ? '購入できる強化をまとめて購入しました' : '購入できる強化がありません');
+      renderAll();
+    }
+
+    /*************************************************************************
+     * 5. Popup & Toast
+     *************************************************************************/
+    function spawnPopup(text, color = '#fdba74', ev = null) {
+      const stage = document.getElementById('mikanStage');
+      const rect = stage.getBoundingClientRect();
+      const el = document.createElement('div');
+      el.className = 'float-popup text-sm sm:text-base';
+      el.textContent = text;
+      el.style.color = color;
+
+      let x = rect.width / 2 + (Math.random() - 0.5) * 50;
+      let y = rect.height / 2 - 10 + (Math.random() - 0.5) * 30;
+      if (ev && typeof ev.clientX === 'number') {
+        x = ev.clientX - rect.left;
+        y = ev.clientY - rect.top - 10;
+      }
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      stage.appendChild(el);
+      setTimeout(() => el.remove(), 700);
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      t.classList.add('opacity-100');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        t.classList.remove('opacity-100');
+        t.classList.add('opacity-0');
+      }, 2000);
+    }
+
+    /*************************************************************************
+     * 6. Save / Load & Offline Progress
+     *************************************************************************/
+    function saveGame() {
+      try {
+        state.lastSavedTime = Date.now();
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function loadGame() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        const def = createDefaultState();
+
+        state.yen = BN.from(parsed.yen ?? def.yen);
+        state.rawMikan = BN.from(parsed.rawMikan ?? def.rawMikan);
+        state.peeledMikan = BN.from(parsed.peeledMikan ?? def.peeledMikan);
+        state.totalYenEarned = BN.from(parsed.totalYenEarned ?? def.totalYenEarned);
+        state.totalMikanPeeled = BN.from(parsed.totalMikanPeeled ?? def.totalMikanPeeled);
+        state.upgrades = { ...def.upgrades, ...(parsed.upgrades || {}) };
+        state.autoEnabled = { ...def.autoEnabled, ...(parsed.autoEnabled || {}) };
+        state.autoUpgradeUnlocked = Boolean(parsed.autoUpgradeUnlocked);
+        state.notationMode = parsed.notationMode === 'suffix' ? 'suffix' : 'sci';
+        state.lastSavedTime = Number(parsed.lastSavedTime) || Date.now();
+
+        handleOfflineProgress();
+      } catch (e) {
+        state = createDefaultState();
+      }
+    }
+
+    function handleOfflineProgress() {
+      const now = Date.now();
+      const elapsedSec = Math.floor((now - state.lastSavedTime) / 1000);
+      if (elapsedSec >= 5 && state.upgrades.autoPeel > 0 && state.autoEnabled.peel) {
+        const cappedSec = Math.min(elapsedSec, 86400);
+        const estPeeled = getAutoPeelRate().mul(cappedSec * 0.65).floor();
+        const estYen = state.upgrades.autoSell > 0 && state.autoEnabled.sell
+          ? estPeeled.mul(getSellPricePerOne()).floor()
+          : new BN(0, 0);
+
+        if (estYen.gt(0)) {
+          state.yen = state.yen.add(estYen);
+          state.totalYenEarned = state.totalYenEarned.add(estYen);
+        } else {
+          state.peeledMikan = state.peeledMikan.add(estPeeled);
+        }
+        state.totalMikanPeeled = state.totalMikanPeeled.add(estPeeled);
+
+        document.getElementById('offlineTimeText').textContent = `${elapsedSec.toLocaleString()}秒`;
+        document.getElementById('offlineYenText').textContent = `+¥${formatBN(estYen)}`;
+        document.getElementById('offlineMikanText').textContent = `+${formatBN(estPeeled)}`;
+        const modal = document.getElementById('offlineModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+    }
+
+    /*************************************************************************
+     * 7. Rendering
+     *************************************************************************/
+    function renderStats() {
+      const unitCost = getUnitBuyCost();
+      const unitPrice = getSellPricePerOne();
+      const unitProfit = unitPrice.sub(unitCost);
+      const batch = getBuyBatchSize();
+      const buyCost = getBuyCost();
+      const totalSellVal = state.peeledMikan.mul(unitPrice);
+      const speedText = `${formatBN(lastPeelSpeedPerSec)}/s`;
+      const profitText = `${unitProfit.gte(0) ? '+' : ''}¥${formatBN(unitProfit)}`;
+
+      document.getElementById('topUnitCost').textContent = `¥${formatBN(unitCost)}`;
+      document.getElementById('topUnitPrice').textContent = `¥${formatBN(unitPrice)}`;
+      document.getElementById('topUnitProfit').textContent = profitText;
+      document.getElementById('topSpeed').textContent = speedText;
+
+      document.getElementById('statYen').textContent = `¥${formatBN(state.yen)}`;
+      document.getElementById('statUnitCost').textContent = `¥${formatBN(unitCost)}`;
+      document.getElementById('statUnitPrice').textContent = `¥${formatBN(unitPrice)}`;
+      document.getElementById('statUnitProfit').textContent = profitText;
+      document.getElementById('statRaw').textContent = formatBN(state.rawMikan);
+      document.getElementById('statPeeled').textContent = formatBN(state.peeledMikan);
+      document.getElementById('statSpeed').textContent = speedText;
+
+      document.getElementById('peelProgressText').textContent = `${peelProgress}/${PEEL_TAPS_REQUIRED}`;
+      document.getElementById('peelProgressBar').style.width = `${(peelProgress / PEEL_TAPS_REQUIRED) * 100}%`;
+
+      const autoPeelBar = document.getElementById('autoPeelProgressBar');
+      const autoPeelText = document.getElementById('autoPeelProgressText');
+      if (state.upgrades.autoPeel <= 0) {
+        autoPeelBar.style.width = '0%';
+        autoPeelBar.classList.remove('animate-pulse');
+        autoPeelText.textContent = '未導入';
+      } else if (!state.autoEnabled.peel) {
+        autoPeelBar.style.width = '0%';
+        autoPeelBar.classList.remove('animate-pulse');
+        autoPeelText.textContent = '停止中';
+      } else if (state.rawMikan.m === 0) {
+        autoPeelBar.style.width = '0%';
+        autoPeelBar.classList.remove('animate-pulse');
+        autoPeelText.textContent = '待機中';
+      } else {
+        const rateNum = getAutoPeelRate().toNumber();
+        if (rateNum >= 2.0) {
+          autoPeelBar.style.width = '100%';
+          autoPeelBar.classList.add('animate-pulse');
+          autoPeelText.textContent = '高速稼働中';
+        } else {
+          autoPeelBar.classList.remove('animate-pulse');
+          const frac = Math.max(0, Math.min(0.9999, peelBuffer.toNumber()));
+          const pct = Math.floor(frac * 100);
+          const remainSec = ((1 - frac) / rateNum).toFixed(1);
+          autoPeelBar.style.width = `${pct}%`;
+          autoPeelText.textContent = `${pct}% (残り ${remainSec}s)`;
+        }
+      }
+
+      const buyBtn = document.getElementById('buyStockBtn');
+      buyBtn.disabled = state.yen.lt(buyCost);
+      document.getElementById('buyStockBtnSub').textContent = `+${formatBN(batch)}個 (¥${formatBN(buyCost)})`;
+
+      const sellBtn = document.getElementById('sellAllBtn');
+      sellBtn.disabled = state.peeledMikan.m === 0;
+      document.getElementById('sellAllBtnSub').textContent = `全売却 (¥${formatBN(totalSellVal)})`;
+
+      document.getElementById('notationToggleBtn').textContent =
+        state.notationMode === 'suffix' ? 'K/M/B/T' : 'e表記';
+    }
+
+    function renderUpgradesTable() {
+      const tbody = document.getElementById('upgradesTableBody');
+      tbody.innerHTML = '';
+
+      UPGRADE_DEFS.forEach(def => {
+        const lvl = state.upgrades[def.id];
+        const info = getUpgradeBulkInfo(def, buyAmount);
+        const canAfford = info.canAfford;
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-900/70 transition';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 font-bold text-slate-100">${def.name}</td>
+          <td class="py-2.5 px-2 text-center num-mono text-slate-300">${lvl}</td>
+          <td class="py-2.5 px-2 num-mono text-slate-300">
+            ${def.effectText(lvl)} <span class="text-slate-500 text-[11px]">(+${info.count})</span>
+          </td>
+          <td class="py-2.5 px-2 text-right num-mono font-bold ${canAfford ? 'text-emerald-300' : 'text-slate-500'}">
+            ¥${formatBN(info.cost)}
+          </td>
+          <td class="py-2.5 px-3 text-right">
+            <button type="button" data-upgrade-id="${def.id}" ${canAfford ? '' : 'disabled'}
+              class="upg-buy-btn action-btn px-3 py-1 rounded-md text-xs font-extrabold ${
+                canAfford
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-slate-800 text-slate-500'
+              }">
+              購入
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderAutomationTable() {
+      const tbody = document.getElementById('automationTableBody');
+      tbody.innerHTML = '';
+
+      const items = [
+        { key: 'buy', label: '自動仕入れ', unlocked: state.upgrades.autoBuy > 0, cond: '自動仕入れライン Lv.1+' },
+        { key: 'peel', label: '自動皮むき', unlocked: state.upgrades.autoPeel > 0, cond: '自動皮むき機 Lv.1+' },
+        { key: 'sell', label: '自動出荷', unlocked: state.upgrades.autoSell > 0, cond: '自動出荷システム Lv.1+' },
+        { key: 'upgrade', label: '自動購入', unlocked: state.autoUpgradeUnlocked, cond: '今後のアプデで解放' }
+      ];
+
+      items.forEach(item => {
+        const enabled = Boolean(state.autoEnabled[item.key]);
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-900/70 transition';
+        tr.innerHTML = `
+          <td class="py-3 px-3 font-bold text-slate-100">${item.label}</td>
+          <td class="py-3 px-2 text-xs ${item.unlocked ? (enabled ? 'text-emerald-300' : 'text-slate-400') : 'text-slate-500'}">
+            ${item.unlocked ? (enabled ? '稼働中' : '停止中') : item.cond}
+          </td>
+          <td class="py-3 px-3 text-right">
+            <button type="button" data-auto-key="${item.key}" ${item.unlocked ? '' : 'disabled'}
+              class="auto-toggle-btn action-btn px-3 py-1 rounded-md text-xs font-extrabold ${
+                !item.unlocked
+                  ? 'bg-slate-800 text-slate-500'
+                  : enabled
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-slate-700 hover:bg-slate-600 text-slate-200'
+              }">
+              ${item.unlocked ? (enabled ? 'ON' : 'OFF') : '未解放'}
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderAll() {
+      renderStats();
+      renderUpgradesTable();
+      renderAutomationTable();
+    }
+
+    /*************************************************************************
+     * 8. Game Loop
+     *************************************************************************/
+    let lastTime = performance.now();
+    let autoSaveTimer = 0;
+    let uiRefreshTimer = 0;
+    let buyAccum = 0;
+    let peelBuffer = new BN(0, 0);
+    let sellAccum = 0;
+    let autoUpgTimer = 0;
+
+    function gameLoop(now) {
+      const dt = Math.min(0.25, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (state.upgrades.autoBuy > 0 && state.autoEnabled.buy) {
+        buyAccum += getAutoBuyRate().toNumber() * dt;
+        const times = Math.min(20, Math.floor(buyAccum));
+        if (times > 0) {
+          buyAccum -= times;
+          for (let i = 0; i < times; i++) {
+            if (!buyStock()) break;
+          }
+        }
+      }
+
+      const autoPeelRate = (state.upgrades.autoPeel > 0 && state.autoEnabled.peel)
+        ? getAutoPeelRate()
+        : new BN(0, 0);
+
+      if (autoPeelRate.gt(0) && state.rawMikan.gt(0)) {
+        peelBuffer = peelBuffer.add(autoPeelRate.mul(dt));
+        const wholeToPeel = peelBuffer.floor();
+        if (wholeToPeel.gt(0)) {
+          peelBuffer = peelBuffer.sub(wholeToPeel);
+          peelMikan(wholeToPeel, false);
+        }
+      } else {
+        peelBuffer = new BN(0, 0);
+      }
+
+      lastPeelSpeedPerSec = (autoPeelRate.gt(0) && state.rawMikan.gt(0)) ? autoPeelRate : new BN(0, 0);
+
+      if (state.upgrades.autoSell > 0 && state.autoEnabled.sell && state.peeledMikan.gt(0)) {
+        sellAccum += state.upgrades.autoSell * 1.5 * dt;
+        if (sellAccum >= 1) {
+          sellAccum -= Math.floor(sellAccum);
+          sellAllPeeled();
+        }
+      }
+
+      if (state.autoUpgradeUnlocked && state.autoEnabled.upgrade) {
+        autoUpgTimer += dt;
+        if (autoUpgTimer >= 0.35) {
+          autoUpgTimer = 0;
+          for (const def of UPGRADE_DEFS) buyUpgrade(def.id, 1);
+        }
+      }
+
+      uiRefreshTimer += dt;
+      if (uiRefreshTimer >= 0.1) {
+        uiRefreshTimer = 0;
+        renderStats();
+        if (activePanelTab === 'upgrades') renderUpgradesTable();
+      }
+
+      autoSaveTimer += dt;
+      if (autoSaveTimer >= 4) {
+        autoSaveTimer = 0;
+        saveGame();
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    /*************************************************************************
+     * 9. Event Bindings
+     *************************************************************************/
+    function bindConfirm(title, message, onConfirm) {
+      const modal = document.getElementById('confirmModal');
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const okBtn = document.getElementById('confirmOkBtn');
+      const cancelBtn = document.getElementById('confirmCancelBtn');
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+      };
+      okBtn.onclick = () => { cleanup(); onConfirm(); };
+      cancelBtn.onclick = cleanup;
+    }
+
+    function initEvents() {
+      document.getElementById('buyStockBtn').addEventListener('click', () => {
+        if (buyStock()) renderStats();
+      });
+      document.getElementById('mikanTapBtn').addEventListener('click', (e) => {
+        handleManualPeelTap(e);
+      });
+      document.getElementById('sellAllBtn').addEventListener('click', () => {
+        const gained = sellAllPeeled();
+        if (gained.gt(0)) spawnPopup(`+¥${formatBN(gained)}`, '#6ee7b7');
+        renderStats();
+      });
+
+      document.getElementById('upgradesTableBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('.upg-buy-btn');
+        if (!btn || btn.disabled) return;
+        buyUpgrade(btn.dataset.upgradeId, buyAmount);
+      });
+
+      document.getElementById('automationTableBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('.auto-toggle-btn');
+        if (!btn || btn.disabled) return;
+        const key = btn.dataset.autoKey;
+        if (key in state.autoEnabled) {
+          state.autoEnabled[key] = !state.autoEnabled[key];
+          renderAutomationTable();
+        }
+      });
+
+      document.querySelectorAll('.panel-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activePanelTab = btn.dataset.panelTab;
+          document.querySelectorAll('.panel-tab-btn').forEach(b => {
+            b.className = 'panel-tab-btn px-4 py-1.5 rounded-lg text-xs font-extrabold transition bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200';
+          });
+          btn.className = 'panel-tab-btn px-4 py-1.5 rounded-lg text-xs font-extrabold transition bg-slate-700 text-white border border-slate-500';
+
+          document.querySelectorAll('.panel-content').forEach(p => p.classList.add('hidden'));
+          document.getElementById(`panel-${activePanelTab}`).classList.remove('hidden');
+          document.getElementById('bulkControls').classList.toggle('hidden', activePanelTab !== 'upgrades');
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.buy-amt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          buyAmount = btn.dataset.amount === 'max' ? 'max' : (Number(btn.dataset.amount) || 1);
+          document.querySelectorAll('.buy-amt-btn').forEach(b => {
+            b.className = 'buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-slate-800 text-slate-300 hover:bg-slate-700';
+          });
+          btn.className = 'buy-amt-btn px-2 py-1 rounded text-[11px] font-extrabold transition bg-amber-500 text-slate-950';
+          renderUpgradesTable();
+        });
+      });
+
+      document.getElementById('buyAllBtn').addEventListener('click', buyAllAffordable);
+
+      document.getElementById('notationToggleBtn').addEventListener('click', () => {
+        state.notationMode = state.notationMode === 'sci' ? 'suffix' : 'sci';
+        saveGame();
+        renderAll();
+      });
+
+      document.getElementById('saveBtn').addEventListener('click', () => {
+        saveGame();
+        showToast('セーブしました');
+      });
+
+      document.getElementById('resetBtn').addEventListener('click', () => {
+        bindConfirm(
+          'データを初期化しますか？',
+          'すべての進行状況が完全に消去されます。',
+          () => {
+            localStorage.removeItem(SAVE_KEY);
+            state = createDefaultState();
+            peelProgress = 0;
+            peelBuffer = new BN(0, 0);
+            renderAll();
+            showToast('データを初期化しました');
+          }
+        );
+      });
+
+      document.getElementById('closeOfflineBtn').addEventListener('click', () => {
+        const modal = document.getElementById('offlineModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      });
+    }
+
+    window.onload = function () {
+      loadGame();
+      initEvents();
+      renderAll();
+      lastTime = performance.now();
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
