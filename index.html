@@ -607,7 +607,7 @@
     }
 
     function getUnitBuyCost() {
-      return new BN(30, 0).mul(new BN(1.06, 0).pow(state.upgrades.buyBatch)).floor();
+      return new BN(30, 0).mul(new BN(1.1, 0).pow(state.upgrades.buyBatch)).floor();
     }
 
     function getBuyCost() {
@@ -620,7 +620,7 @@
     }
 
     function getSellPricePerOne() {
-      const base = new BN(100, 0).mul(new BN(1.75, 0).pow(state.upgrades.sellPrice));
+      const base = new BN(70, 0).mul(new BN(1.75, 0).pow(state.upgrades.sellPrice));
       return base.pow(getTotalExponent()).floor();
     }
 
