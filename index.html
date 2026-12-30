@@ -238,7 +238,7 @@
       </div>
     </section>
 
-    <!-- RIGHT: Unified Dark Tables (2 Tabs: ⚡強化 / ⚙️自動化) -->
+    <!-- RIGHT: Unified Dark Tables (3 Tabs: ⚡強化 / ⚙️自動化 / 🏆実績) -->
     <section class="lg:col-span-7 xl:col-span-7 flex flex-col bg-[#0d1424]/90 border border-slate-800 rounded-2xl overflow-hidden min-h-0">
       <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-2 border-b border-slate-800 bg-[#0a101d]">
         <div class="flex items-center gap-1.5">
@@ -249,6 +249,10 @@
           <button type="button" data-panel-tab="automation"
             class="panel-tab-btn px-4 py-1.5 rounded-lg text-xs font-extrabold transition bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200">
             ⚙️自動化
+          </button>
+          <button type="button" data-panel-tab="achievements"
+            class="panel-tab-btn px-4 py-1.5 rounded-lg text-xs font-extrabold transition bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200">
+            🏆実績
           </button>
         </div>
 
@@ -293,6 +297,20 @@
             </tr>
           </thead>
           <tbody id="automationTableBody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab: 🏆実績 -->
+      <div id="panel-achievements" class="panel-content hidden flex-1 min-h-0 overflow-y-auto table-scroll">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-800 text-[11px] text-slate-400">
+              <th class="py-2.5 px-3 font-bold">実績</th>
+              <th class="py-2.5 px-2 font-bold">条件</th>
+              <th class="py-2.5 px-3 font-bold text-right w-24">状態</th>
+            </tr>
+          </thead>
+          <tbody id="achievementsTableBody" class="divide-y divide-slate-800/80"></tbody>
         </table>
       </div>
     </section>
@@ -875,6 +893,7 @@
           upgrade: false
         },
         autoUpgradeUnlocked: false,
+        achievements: {},
 
         notationMode: 'sci', // 'sci' (e表記) | 'suffix' (K/M/B/T)
         lastSavedTime: Date.now()
@@ -946,6 +965,17 @@
         costScale: 10,
         effectText: (lvl) => `^${(1 + lvl * 0.02).toFixed(2)}`
       }
+    ];
+
+    const ACHIEVEMENT_DEFS = [
+      { id: 'first_peel', name: 'はじめての一剥き', cond: '累計剥き数 1個', check: () => state.totalMikanPeeled.gte(1) },
+      { id: 'first_sale', name: '商売繁盛', cond: '累計獲得金額 ¥1,000', check: () => state.totalYenEarned.gte(1000) },
+      { id: 'auto_peel_1', name: '機械の力', cond: '自動皮むき機 Lv.1', check: () => state.upgrades.autoPeel >= 1 },
+      { id: 'full_auto', name: 'フルオート', cond: '自動3種をすべて Lv.1+', check: () => state.upgrades.autoBuy >= 1 && state.upgrades.autoPeel >= 1 && state.upgrades.autoSell >= 1 },
+      { id: 'peel_1k', name: 'みかん工場', cond: '累計剥き数 1,000個', check: () => state.totalMikanPeeled.gte(1000) },
+      { id: 'yen_1e6', name: '資産家', cond: '累計獲得金額 1e6', check: () => state.totalYenEarned.gte(BN.parse('1e6')) },
+      { id: 'yen_1e100', name: '桁の暴力', cond: '所持金 1e100', check: () => state.yen.gte(BN.parse('1e100')) },
+      { id: 'yen_1e1e3', name: '宇宙みかん', cond: '所持金 1e1000', check: () => state.yen.gte(BN.parse('1e1000')) }
     ];
 
     /*************************************************************************
@@ -1129,6 +1159,21 @@
       renderAll();
     }
 
+    function checkAchievements() {
+      let unlockedAny = false;
+      for (const def of ACHIEVEMENT_DEFS) {
+        if (!state.achievements[def.id] && def.check()) {
+          state.achievements[def.id] = true;
+          unlockedAny = true;
+          showToast(`🏆 実績解除：${def.name}`);
+        }
+      }
+      if (unlockedAny) {
+        saveGame();
+        if (activePanelTab === 'achievements') renderAchievementsTable();
+      }
+    }
+
     /*************************************************************************
      * 5. Popup & Toast
      *************************************************************************/
@@ -1204,6 +1249,9 @@
           }
         }
         state.autoUpgradeUnlocked = Boolean(parsed.autoUpgradeUnlocked);
+        state.achievements = (parsed.achievements && typeof parsed.achievements === 'object')
+          ? parsed.achievements
+          : {};
         state.notationMode = parsed.notationMode === 'suffix' ? 'suffix' : 'sci';
         const lastSavedTime = Number(parsed.lastSavedTime);
         state.lastSavedTime = Number.isFinite(lastSavedTime) && lastSavedTime > 0 ? lastSavedTime : Date.now();
@@ -1389,10 +1437,33 @@
       });
     }
 
+    function renderAchievementsTable() {
+      const tbody = document.getElementById('achievementsTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      ACHIEVEMENT_DEFS.forEach(def => {
+        const unlocked = Boolean(state.achievements[def.id]);
+        const tr = document.createElement('tr');
+        tr.className = unlocked ? 'bg-amber-950/20 hover:bg-amber-950/30 transition' : 'hover:bg-slate-900/70 transition';
+        tr.innerHTML = `
+          <td class="py-3 px-3 font-bold ${unlocked ? 'text-amber-300' : 'text-slate-400'}">${def.name}</td>
+          <td class="py-3 px-2 text-xs text-slate-300">${def.cond}</td>
+          <td class="py-3 px-3 text-right">
+            <span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-extrabold ${
+              unlocked ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-800 text-slate-500'
+            }">${unlocked ? '達成' : '未達成'}</span>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
     function renderAll() {
       renderStats();
       renderUpgradesTable();
       renderAutomationTable();
+      renderAchievementsTable();
     }
 
     /*************************************************************************
@@ -1464,6 +1535,7 @@
       if (uiRefreshTimer >= 0.1) {
         uiRefreshTimer = 0;
         renderStats();
+        checkAchievements();
         if (activePanelTab === 'upgrades') renderUpgradesTable();
       }
 
