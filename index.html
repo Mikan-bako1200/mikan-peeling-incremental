@@ -348,24 +348,99 @@
      *************************************************************************/
     class BN {
       constructor(m = 0, e = 0) {
+        this.sign = 0;
+        this.layer = 0;
+        this.mag = 0;
+        this.mantissa = 1;
+        this.magSign = 1;
+        this.special = null;
         if (m instanceof BN) {
-          this.m = m.m;
-          this.e = m.e;
+          Object.assign(this, m);
+        } else if (typeof m === 'object' && m !== null) {
+          this.loadObject(m);
         } else {
-          this.m = Number(m) || 0;
-          this.e = Number(e) || 0;
+          const mantissa = Number(m);
+          const exponent = Number(e);
+          if (Number.isNaN(mantissa) || Number.isNaN(exponent)) {
+            this.special = 'nan';
+          } else if (!Number.isFinite(mantissa) || !Number.isFinite(exponent)) {
+            this.special = 'infinity';
+            this.sign = Math.sign(mantissa) || Math.sign(exponent) || 1;
+          } else if (mantissa !== 0) {
+            if (exponent === 0) {
+              this.sign = Math.sign(mantissa);
+              this.mag = Math.abs(mantissa);
+            } else {
+              this.setFromScientific(mantissa, exponent);
+            }
+          }
         }
         this.normalize();
       }
 
+      static layered(sign, layer, mag, mantissa = 1, magSign = 1) {
+        const value = new BN(0, 0);
+        value.sign = sign < 0 ? -1 : 1;
+        value.layer = layer;
+        value.mag = mag;
+        value.mantissa = mantissa;
+        value.magSign = magSign < 0 ? -1 : 1;
+        return value.normalize();
+      }
+
       static from(val) {
-        if (val instanceof BN) return new BN(val.m, val.e);
-        if (typeof val === 'object' && val !== null && 'm' in val && 'e' in val) {
-          return new BN(val.m, val.e);
+        if (val instanceof BN) return val.clone();
+        if (typeof val === 'string') return BN.parse(val);
+        if (typeof val === 'object' && val !== null) return new BN(val);
+        return new BN(val, 0);
+      }
+
+      static parse(text) {
+        const input = String(text).trim().replaceAll(',', '');
+        if (/^[+-]?Infinity$/i.test(input)) {
+          const value = new BN(0, 0);
+          value.special = 'infinity';
+          value.sign = input.startsWith('-') ? -1 : 1;
+          return value;
         }
-        const n = Number(val);
-        if (Number.isNaN(n) || n === 0) return new BN(0, 0);
-        return new BN(n, 0);
+        if (/^NaN$/i.test(input)) {
+          const value = new BN(0, 0);
+          value.special = 'nan';
+          return value;
+        }
+        const sign = input.startsWith('-') ? -1 : 1;
+        const unsigned = /^[+-]/.test(input) ? input.slice(1) : input;
+        const marker = unsigned.search(/[eE]/);
+        if (marker < 0) return new BN(sign * Number(unsigned), 0);
+        const mantissa = Number(unsigned.slice(0, marker));
+        const exponentText = unsigned.slice(marker + 1);
+        if (!Number.isFinite(mantissa)) {
+          const value = new BN(0, 0);
+          value.special = 'nan';
+          return value;
+        }
+        const exponent = Number(exponentText);
+        if (Number.isFinite(exponent)) return new BN(sign * mantissa, exponent);
+        const nestedExponent = BN.parse(exponentText);
+        return BN.pow10(nestedExponent).mul(new BN(sign * mantissa, 0));
+      }
+
+      static pow10(exponent) {
+        const value = BN.from(exponent);
+        if (value.special) return BN.specialValue(value.special, value.sign);
+        if (value.layer === 0) {
+          const power = value.sign * value.mag;
+          if (Math.abs(power) <= 308) return new BN(Math.pow(10, power), 0);
+          return BN.layered(1, 1, Math.abs(power), 1, Math.sign(power));
+        }
+        return BN.layered(1, value.layer + 1, value.mag, 1, value.sign);
+      }
+
+      static specialValue(special, sign = 1) {
+        const value = new BN(0, 0);
+        value.special = special;
+        value.sign = sign < 0 ? -1 : 1;
+        return value;
       }
 
       static min(a, b) {
@@ -374,44 +449,192 @@
         return ba.lte(bb) ? ba : bb;
       }
 
+      loadObject(value) {
+        if (value.type === 'layeredBN' && value.version === 1) {
+          const sign = Number(value.sign);
+          const layer = Number(value.layer);
+          const mag = Number(value.mag);
+          const mantissa = Number(value.mantissa);
+          const magSign = Number(value.magSign);
+          if (![sign, layer, mag, mantissa, magSign].every(Number.isFinite)
+            || !Number.isInteger(layer) || layer < 0 || layer > 1000 || mantissa <= 0
+            || (magSign !== -1 && magSign !== 1)) {
+            this.special = 'nan';
+            return;
+          }
+          this.sign = sign;
+          this.layer = layer;
+          this.mag = mag;
+          this.mantissa = mantissa;
+          this.magSign = magSign;
+          this.special = value.special === 'nan' || value.special === 'infinity' ? value.special : null;
+          return;
+        }
+        if ('m' in value && 'e' in value) {
+          const mantissa = Number(value.m);
+          const exponent = Number(value.e);
+          if (Number.isNaN(mantissa) || Number.isNaN(exponent)) {
+            this.special = 'nan';
+          } else if (!Number.isFinite(mantissa) || !Number.isFinite(exponent)) {
+            this.special = 'infinity';
+            this.sign = Math.sign(mantissa) || 1;
+          } else if (mantissa !== 0) {
+            if (exponent === 0) {
+              this.sign = Math.sign(mantissa);
+              this.mag = Math.abs(mantissa);
+            } else {
+              this.setFromScientific(mantissa, exponent);
+            }
+          }
+        } else {
+          this.special = 'nan';
+        }
+      }
+
+      setFromLog10(log10Value, sign = 1) {
+        if (Number.isNaN(log10Value)) {
+          this.special = 'nan';
+          return;
+        }
+        if (log10Value > 308 || log10Value < -323) {
+          this.sign = sign < 0 ? -1 : 1;
+          this.layer = 1;
+          this.mag = Math.abs(log10Value);
+          this.mantissa = 1;
+          this.magSign = Math.sign(log10Value);
+          return;
+        }
+        const magnitude = Math.pow(10, log10Value);
+        this.sign = Math.sign(sign);
+        this.layer = 0;
+        this.mag = Math.abs(magnitude);
+        this.mantissa = 1;
+        this.magSign = 1;
+      }
+
+      setFromScientific(mantissa, exponent) {
+        if (exponent >= -323 && exponent <= 308) {
+          const value = mantissa * Math.pow(10, exponent);
+          if (Number.isFinite(value) && value !== 0) {
+            this.sign = Math.sign(value);
+            this.mag = Math.abs(value);
+            return;
+          }
+        }
+        this.setFromLog10(Math.log10(Math.abs(mantissa)) + exponent, Math.sign(mantissa));
+      }
+
       normalize() {
-        if (Number.isNaN(this.m) || Number.isNaN(this.e) || this.m === 0) {
-          this.m = 0;
-          this.e = 0;
+        if (this.special) return this;
+        if (!Number.isFinite(this.sign) || !Number.isFinite(this.layer)
+          || !Number.isFinite(this.mag) || !Number.isFinite(this.mantissa)) {
+          this.special = Number.isNaN(this.mag) || Number.isNaN(this.mantissa) ? 'nan' : 'infinity';
+          this.sign = this.sign < 0 ? -1 : 1;
           return this;
         }
-        if (!Number.isFinite(this.m)) {
-          this.m = Math.sign(this.m);
-          this.e = Number.MAX_VALUE;
+        if (this.sign === 0 || (this.layer === 0 && this.mag === 0)) {
+          this.sign = 0;
+          this.layer = 0;
+          this.mag = 0;
+          this.mantissa = 1;
+          this.magSign = 1;
           return this;
         }
-        if (!Number.isFinite(this.e)) {
-          this.e = this.e > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE;
+        this.sign = this.sign < 0 ? -1 : 1;
+        this.layer = Math.max(0, Math.floor(this.layer));
+        if (this.layer > 1000) {
+          this.special = 'nan';
+          return this;
         }
-        const absM = Math.abs(this.m);
-        if (absM >= 10 || absM < 1) {
-          const shift = Math.floor(Math.log10(absM));
-          this.m /= Math.pow(10, shift);
-          this.e += shift;
+        this.magSign = this.magSign < 0 ? -1 : 1;
+        if (this.layer === 0) {
+          this.mag = Math.abs(this.mag);
+          const log10Value = Math.log10(Math.abs(this.mag));
+          if (log10Value > 308 || log10Value < -323) {
+            this.setFromLog10(log10Value, this.sign);
+          }
+          return this;
         }
-        if (!Number.isFinite(this.e)) {
-          this.e = this.e > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE;
+        this.mag = Math.abs(this.mag);
+        this.mantissa = Math.abs(this.mantissa);
+        if (this.layer === 1 && this.magSign < 0 && this.mag <= 323) {
+          this.layer = 0;
+          this.mag = this.mantissa * Math.pow(10, -this.mag);
+          this.mantissa = 1;
+          this.magSign = 1;
+          return this.normalize();
         }
-        if (this.m === 0) this.e = 0;
+        if (this.layer === 1 && this.magSign > 0 && this.mag <= 308) {
+          const value = this.mantissa * Math.pow(10, this.mag);
+          if (Number.isFinite(value)) {
+            this.layer = 0;
+            this.mag = value;
+            this.mantissa = 1;
+            return this.normalize();
+          }
+        }
+        if (this.layer === 2 && this.mag <= 2.5) {
+          this.layer = 1;
+          this.mag = Math.pow(10, this.mag);
+          return this.normalize();
+        }
+        if (this.layer === 1 && this.mantissa !== 1) {
+          this.mag += this.magSign * Math.log10(this.mantissa);
+          this.mantissa = 1;
+          if (this.magSign < 0 && this.mag <= 323) {
+            this.layer = 0;
+            this.mag = Math.pow(10, -this.mag);
+            this.magSign = 1;
+            return this.normalize();
+          }
+        }
+        if (this.mantissa === 0) this.mantissa = 1;
         return this;
       }
 
-      clone() { return new BN(this.m, this.e); }
+      get m() {
+        if (this.special) return this.special === 'nan' ? NaN : this.sign * Infinity;
+        return this.layer === 0 ? this.sign * this.mag : this.sign * this.mantissa;
+      }
+
+      get e() {
+        if (this.special) return 0;
+        return this.layer === 0 ? 0 : this.mag;
+      }
+
+      isZero() { return !this.special && this.sign === 0; }
+      isFinite() { return this.special === null; }
+      clone() { return new BN(this); }
+
+      absCmp(other) {
+        const b = BN.from(other);
+        const thisSubunit = this.layer > 0 && this.magSign < 0;
+        const otherSubunit = b.layer > 0 && b.magSign < 0;
+        if (thisSubunit !== otherSubunit) return thisSubunit ? -1 : 1;
+        if (thisSubunit && this.layer !== b.layer) return this.layer > b.layer ? -1 : 1;
+        if (this.layer === 0 && b.layer === 0) return Math.sign(this.mag - b.mag);
+        if (this.layer !== b.layer) return this.layer > b.layer ? 1 : -1;
+        if (this.layer === 1 && this.magSign !== b.magSign) return this.magSign > b.magSign ? 1 : -1;
+        if (thisSubunit && this.mag !== b.mag) return this.mag > b.mag ? -1 : 1;
+        if (this.magSign < 0 && this.mag !== b.mag) return this.mag > b.mag ? -1 : 1;
+        if (this.mag !== b.mag) return this.mag > b.mag ? 1 : -1;
+        if (this.mantissa !== b.mantissa) return this.mantissa > b.mantissa ? 1 : -1;
+        return 0;
+      }
 
       cmp(other) {
         const b = BN.from(other);
-        if (this.m === 0) return b.m === 0 ? 0 : (b.m > 0 ? -1 : 1);
-        if (b.m === 0) return this.m > 0 ? 1 : -1;
-        if (this.m > 0 && b.m <= 0) return 1;
-        if (this.m < 0 && b.m >= 0) return -1;
-        if (this.e !== b.e) return (this.e > b.e ? 1 : -1) * (this.m > 0 ? 1 : -1);
-        if (Math.abs(this.m - b.m) < 1e-12) return 0;
-        return this.m > b.m ? 1 : -1;
+        if (this.special || b.special) {
+          if (this.special === 'nan' || b.special === 'nan') return NaN;
+          if (this.special === 'infinity') {
+            if (b.special === 'infinity') return this.sign === b.sign ? 0 : this.sign;
+            return this.sign;
+          }
+          if (b.special === 'infinity') return -b.sign;
+        }
+        if (this.sign !== b.sign) return this.sign > b.sign ? 1 : -1;
+        if (this.sign === 0) return 0;
+        return this.absCmp(b) * this.sign;
       }
 
       gte(other) { return this.cmp(other) >= 0; }
@@ -419,109 +642,207 @@
       lte(other) { return this.cmp(other) <= 0; }
       lt(other) { return this.cmp(other) < 0; }
 
+      log10Abs() {
+        if (this.sign === 0) return BN.specialValue('infinity', -1);
+        if (this.layer === 0) return new BN(Math.log10(this.mag), 0);
+        if (this.layer === 1) {
+          return new BN(this.magSign * this.mag + Math.log10(this.mantissa), 0);
+        }
+        return BN.layered(this.magSign, this.layer - 1, this.mag).add(Math.log10(this.mantissa));
+      }
+
       add(other) {
         const b = BN.from(other);
-        if (this.m === 0) return b.clone();
-        if (b.m === 0) return this.clone();
-        const diff = this.e - b.e;
-        if (diff > 15) return this.clone();
-        if (diff < -15) return b.clone();
-        if (diff >= 0) return new BN(this.m + b.m / Math.pow(10, diff), this.e);
-        return new BN(this.m / Math.pow(10, -diff) + b.m, b.e);
+        if (this.special || b.special) return BN.specialValue(this.special || b.special, this.sign || b.sign);
+        if (this.isZero()) return b.clone();
+        if (b.isZero()) return this.clone();
+        if (this.sign !== b.sign) return this.sub(b.neg());
+        if (this.layer === 0 && b.layer === 0) {
+          const sum = this.sign * this.mag + b.sign * b.mag;
+          if (Number.isFinite(sum)) return new BN(sum, 0);
+        }
+        const order = this.absCmp(b);
+        if (this.layer > 0 && this.layer === b.layer && this.mag === b.mag && this.magSign === b.magSign) {
+          return BN.layered(this.sign, this.layer, this.mag, this.mantissa + b.mantissa, this.magSign);
+        }
+        const larger = order >= 0 ? this : b;
+        const smaller = order >= 0 ? b : this;
+        const delta = larger.log10Abs().sub(smaller.log10Abs()).toNumber();
+        if (!Number.isFinite(delta) || delta > 16) return larger.clone();
+        const correction = Math.log10(1 + Math.pow(10, -delta));
+        return BN.fromLog10(larger.log10Abs().add(correction), this.sign);
       }
 
       sub(other) {
         const b = BN.from(other);
-        const aNum = this.toNumber();
-        const bNum = b.toNumber();
-        if (Number.isSafeInteger(aNum) && Number.isSafeInteger(bNum)) {
-          return BN.from(aNum - bNum);
+        if (this.special || b.special) return BN.specialValue(this.special || b.special, this.sign);
+        if (b.isZero()) return this.clone();
+        if (this.isZero()) return b.neg();
+        if (this.sign !== b.sign) return this.add(b.neg());
+        const order = this.absCmp(b);
+        if (order === 0) return new BN(0, 0);
+        if (this.layer > 0 && this.layer === b.layer && this.mag === b.mag && this.magSign === b.magSign) {
+          const larger = order > 0 ? this : b;
+          const smaller = order > 0 ? b : this;
+          const resultSign = order > 0 ? this.sign : -this.sign;
+          return BN.layered(resultSign, larger.layer, larger.mag, larger.mantissa - smaller.mantissa, larger.magSign);
         }
-        return this.add(new BN(-b.m, b.e));
+        const larger = order > 0 ? this : b;
+        const smaller = order > 0 ? b : this;
+        if (larger.layer === 0 && smaller.layer === 0) {
+          return new BN((order > 0 ? this.sign : -this.sign) * (larger.mag - smaller.mag), 0);
+        }
+        const delta = larger.log10Abs().sub(smaller.log10Abs()).toNumber();
+        const resultSign = order > 0 ? this.sign : -this.sign;
+        if (!Number.isFinite(delta) || delta > 16) {
+          const result = larger.clone();
+          result.sign = resultSign;
+          return result;
+        }
+        const correction = Math.log10(1 - Math.pow(10, -delta));
+        return BN.fromLog10(larger.log10Abs().add(correction), resultSign);
+      }
+
+      neg() {
+        const value = this.clone();
+        value.sign *= -1;
+        return value;
       }
 
       mul(other) {
         const b = BN.from(other);
-        if (this.m === 0 || b.m === 0) return new BN(0, 0);
-        return new BN(this.m * b.m, this.e + b.e);
+        if (this.special || b.special) return BN.specialValue(this.special || b.special, this.sign * b.sign);
+        if (this.isZero() || b.isZero()) return new BN(0, 0);
+        if (this.layer > 0 && b.layer === 0) {
+          const value = this.clone();
+          value.sign *= b.sign;
+          value.mantissa *= b.mag;
+          return value.normalize();
+        }
+        if (b.layer > 0 && this.layer === 0) return b.mul(this);
+        if (this.layer === 0 && b.layer === 0) {
+          const product = this.sign * b.sign * this.mag * b.mag;
+          if (Number.isFinite(product)) return new BN(product, 0);
+        }
+        return BN.fromLog10(this.log10Abs().add(b.log10Abs()), this.sign * b.sign);
       }
 
       div(other) {
         const b = BN.from(other);
-        if (this.m === 0 || b.m === 0) return new BN(0, 0);
-        return new BN(this.m / b.m, this.e - b.e);
+        if (this.special || b.special) return BN.specialValue(this.special || b.special, this.sign * b.sign);
+        if (b.isZero()) return BN.specialValue('infinity', this.sign);
+        if (this.isZero()) return new BN(0, 0);
+        if (this.layer === 0 && b.layer === 0) {
+          const quotient = this.sign * b.sign * this.mag / b.mag;
+          if (Number.isFinite(quotient) && quotient !== 0) return new BN(quotient, 0);
+        }
+        if (this.layer > 0 && b.layer === 0) {
+          const value = this.clone();
+          value.sign *= b.sign;
+          value.mantissa /= b.mag;
+          return value.normalize();
+        }
+        return BN.fromLog10(this.log10Abs().sub(b.log10Abs()), this.sign * b.sign);
       }
 
       pow(expNum) {
-        if (this.m <= 0) return new BN(0, 0);
-        if (expNum === 0) return new BN(1, 0);
-        if (expNum === 1) return this.clone();
-        const logBase = Math.log10(this.m) + this.e;
-        if (Number.isNaN(expNum) || Number.isNaN(logBase)) return new BN(0, 0);
-        if (!Number.isFinite(expNum)) {
-          const direction = Math.sign(logBase) * Math.sign(expNum);
-          return direction > 0 ? new BN(1, Number.MAX_VALUE)
-            : direction < 0 ? new BN(0, 0)
-              : new BN(1, 0);
+        const exponent = BN.from(expNum);
+        if (this.special || exponent.special) return BN.specialValue(this.special || exponent.special, 1);
+        if (exponent.isZero()) return new BN(1, 0);
+        if (exponent.layer === 0 && exponent.sign === 1 && exponent.mag === 1) return this.clone();
+        if (this.sign < 0) return BN.specialValue('nan');
+        if (this.isZero()) return new BN(0, 0);
+        return BN.fromLog10(this.log10Abs().mul(exponent), 1);
+      }
+
+      static fromLog10(exponent, sign = 1) {
+        const value = BN.from(exponent);
+        if (value.special) return BN.specialValue(value.special, sign);
+        if (value.layer === 0) {
+          const log = value.sign * value.mag;
+          if (Math.abs(log) <= 308) return new BN(Math.pow(10, log) * sign, 0);
+          return BN.layered(sign, 1, Math.abs(log), 1, Math.sign(log));
         }
-        const log10Val = logBase * expNum;
-        if (log10Val === Infinity) return new BN(1, Number.MAX_VALUE);
-        if (log10Val === -Infinity) return new BN(0, 0);
-        const newE = Math.floor(log10Val);
-        const newM = Math.pow(10, log10Val - newE);
-        return new BN(newM, newE);
+        const mag = value.layer === 1 ? value.mag + Math.log10(value.mantissa) : value.mag;
+        return BN.layered(sign, value.layer + 1, mag, 1, value.sign);
       }
 
       floor() {
-        if (this.e < 0) return new BN(0, 0);
-        if (this.e >= 15) return this.clone();
-        return BN.from(Math.floor(this.toNumber()));
+        if (this.special || this.isZero()) return this.clone();
+        if (this.sign < 0) {
+          if (this.layer > 0) return this.magSign < 0 ? new BN(-1, 0) : this.clone();
+          return new BN(Math.floor(-this.mag), 0);
+        }
+        if (this.layer === 0) return new BN(Math.floor(this.mag), 0);
+        if (this.magSign < 0) return new BN(0, 0);
+        if (this.layer === 1 && this.mag < 15) return new BN(Math.floor(Math.pow(10, this.mag)), 0);
+        return this.clone();
       }
 
       toNumber() {
-        if (this.m === 0) return 0;
-        if (this.e > 307) return Infinity;
-        if (this.e < -307) return 0;
-        return this.m * Math.pow(10, this.e);
+        if (this.special === 'nan') return NaN;
+        if (this.special === 'infinity') return this.sign * Infinity;
+        if (this.sign === 0) return 0;
+        if (this.layer === 0) return this.sign * this.mag;
+        if (this.layer === 1 && this.magSign > 0 && this.mag <= 308) return this.sign * this.mantissa * Math.pow(10, this.mag);
+        if (this.layer === 1 && this.magSign < 0 && this.mag <= 323) return this.sign * this.mantissa * Math.pow(10, -this.mag);
+        if (this.magSign < 0) return this.sign > 0 ? 0 : -0;
+        return this.sign > 0 ? Infinity : -Infinity;
+      }
+
+      toJSON() {
+        return {
+          type: 'layeredBN',
+          version: 1,
+          sign: this.sign,
+          layer: this.layer,
+          mag: this.mag,
+          mantissa: this.mantissa,
+          magSign: this.magSign,
+          special: this.special
+        };
       }
     }
 
     function formatBN(val, notationMode = state.notationMode, decimals = 2) {
-      if (typeof val === 'number' && !Number.isFinite(val)) {
-        return Number.isNaN(val) ? 'NaN' : (val < 0 ? '-∞' : '∞');
-      }
       const b = BN.from(val);
-      if (b.m === 0) return '0';
+      if (b.special === 'nan') return 'NaN';
+      if (b.special === 'infinity') return b.sign < 0 ? '-∞' : '∞';
+      if (b.isZero()) return '0';
+      const sign = b.sign < 0 ? '-' : '';
 
-      // 1e303以上は表示設定に関係なく科学表記
-      const forceScientific = b.e >= 303;
-
-      if (notationMode === 'suffix' && !forceScientific) {
-        if (b.e >= 0 && b.e < 3) {
-          return Math.floor(b.toNumber()).toLocaleString('en-US');
+      if (b.layer >= 2) {
+        const nested = Number(b.mag.toPrecision(15)).toString().replace('e+', 'e');
+        const exponentText = `${b.magSign < 0 ? '-' : ''}${'1e'.repeat(b.layer - 1)}${nested}`;
+        return `${sign}${b.mantissa === 1 ? '1' : b.mantissa.toFixed(decimals)}e${exponentText}`;
+      }
+      if (b.layer === 1) {
+        const exponent = Number(b.mag.toPrecision(15)).toString().replace('e+', 'e');
+        if (b.mag >= 1e15) {
+          const mantissa = b.mantissa === 1 ? '1' : b.mantissa.toFixed(decimals);
+          return `${sign}${mantissa}e${b.magSign < 0 ? '-' : ''}${exponent}`;
         }
+        const signedExponent = `${b.magSign < 0 ? '-' : ''}${exponent}`;
+        return `${sign}${b.mantissa.toFixed(decimals)}e${signedExponent.startsWith('-') ? '' : '+'}${signedExponent}`;
+      }
 
-        const suffixes = [
-          '', 'K', 'M', 'B', 'T', 'Qa',
-          'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'
-        ];
+      const n = b.sign * b.mag;
+      const abs = Math.abs(n);
+      const exponent = Math.floor(Math.log10(abs));
+      const mantissa = abs / Math.pow(10, exponent);
+      if (exponent >= 303) return `${sign}${mantissa.toFixed(decimals)}e+${exponent}`;
 
-        const tier = Math.floor(b.e / 3);
-
+      if (abs < 1) return `${sign}${mantissa.toFixed(decimals)}e${exponent >= 0 ? '+' : ''}${exponent}`;
+      if (notationMode === 'suffix') {
+        if (abs < 1000) return Math.floor(abs).toLocaleString('en-US');
+        const suffixes = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
+        const tier = Math.floor(exponent / 3);
         if (tier >= 1 && tier < suffixes.length) {
-          const scaled = b.m * Math.pow(10, b.e - tier * 3);
-          return `${scaled.toFixed(decimals)}${suffixes[tier]}`;
+          return `${(abs / Math.pow(1000, tier)).toFixed(decimals)}${suffixes[tier]}`;
         }
       }
-
-      // 100万未満は整数表示
-      if (b.e >= 0 && b.e < 6) {
-        return Math.floor(b.toNumber()).toLocaleString('en-US');
-      }
-
-      // 科学表記
-      const sign = b.e >= 0 ? '+' : '';
-      return `${b.m.toFixed(decimals)}e${sign}${b.e}`;
+      if (abs < 1000000) return Math.floor(abs).toLocaleString('en-US');
+      return `${sign}${mantissa.toFixed(decimals)}e${exponent >= 0 ? '+' : ''}${exponent}`;
     }
 
     /*************************************************************************
@@ -674,8 +995,14 @@
 
     function getUpgradeBulkCost(def, count = buyAmount) {
       const startLvl = state.upgrades[def.id];
+      const n = Math.max(0, Math.floor(Number(count) || 0));
+      if (n > 1000) {
+        const firstCost = getUpgradeCost(def, startLvl);
+        const growth = new BN(def.costScale, 0).pow(n);
+        return firstCost.mul(growth.sub(1)).div(def.costScale - 1).floor();
+      }
       let total = new BN(0, 0);
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < n; i++) {
         total = total.add(getUpgradeCost(def, startLvl + i));
       }
       return total.floor();
@@ -684,22 +1011,25 @@
     function getUpgradeBulkInfo(def, mode = buyAmount) {
       const startLvl = state.upgrades[def.id];
       if (mode === 'max') {
-        let count = 0;
-        let total = new BN(0, 0);
         const availableYen = state.yen.floor();
-        const maxIter = 5000;
-        while (count < maxIter) {
-          const nextCost = getUpgradeCost(def, startLvl + count);
-          const nextTotal = total.add(nextCost).floor();
-          if (availableYen.gte(nextTotal)) {
-            total = nextTotal;
-            count++;
-          } else {
-            break;
+        let low = 0;
+        let high = 1;
+        const maxCount = Math.max(0, Number.MAX_SAFE_INTEGER - startLvl);
+        while (high < maxCount && availableYen.gte(getUpgradeBulkCost(def, high))) {
+          low = high;
+          high = Math.min(maxCount, high * 2);
+        }
+        if (high === maxCount && availableYen.gte(getUpgradeBulkCost(def, high))) {
+          low = high;
+        } else {
+          while (low + 1 < high) {
+            const mid = Math.floor((low + high) / 2);
+            if (availableYen.gte(getUpgradeBulkCost(def, mid))) low = mid;
+            else high = mid;
           }
         }
-        if (count === 0) return { count: 0, cost: getUpgradeCost(def, startLvl), canAfford: false };
-        return { count, cost: total, canAfford: true };
+        if (low === 0) return { count: 0, cost: getUpgradeCost(def, startLvl), canAfford: false };
+        return { count: low, cost: getUpgradeBulkCost(def, low), canAfford: true };
       }
 
       const n = Math.max(1, Number(mode) || 1);
@@ -850,17 +1180,33 @@
         if (!raw) return;
         const parsed = JSON.parse(raw);
         const def = createDefaultState();
+        const restoreBN = (value, fallback) => {
+          const restored = BN.from(value);
+          return restored.isFinite() ? restored : fallback.clone();
+        };
 
-        state.yen = BN.from(parsed.yen ?? def.yen);
-        state.rawMikan = BN.from(parsed.rawMikan ?? def.rawMikan);
-        state.peeledMikan = BN.from(parsed.peeledMikan ?? def.peeledMikan);
-        state.totalYenEarned = BN.from(parsed.totalYenEarned ?? def.totalYenEarned);
-        state.totalMikanPeeled = BN.from(parsed.totalMikanPeeled ?? def.totalMikanPeeled);
+        state.yen = restoreBN(parsed.yen ?? def.yen, def.yen);
+        state.rawMikan = restoreBN(parsed.rawMikan ?? def.rawMikan, def.rawMikan);
+        state.peeledMikan = restoreBN(parsed.peeledMikan ?? def.peeledMikan, def.peeledMikan);
+        state.totalYenEarned = restoreBN(parsed.totalYenEarned ?? def.totalYenEarned, def.totalYenEarned);
+        state.totalMikanPeeled = restoreBN(parsed.totalMikanPeeled ?? def.totalMikanPeeled, def.totalMikanPeeled);
         state.upgrades = { ...def.upgrades, ...(parsed.upgrades || {}) };
-        state.autoEnabled = { ...def.autoEnabled, ...(parsed.autoEnabled || {}) };
+        for (const id of Object.keys(def.upgrades)) {
+          const level = Number(state.upgrades[id]);
+          state.upgrades[id] = Number.isFinite(level)
+            ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(level)))
+            : def.upgrades[id];
+        }
+        state.autoEnabled = { ...def.autoEnabled };
+        for (const key of Object.keys(def.autoEnabled)) {
+          if (typeof parsed.autoEnabled?.[key] === 'boolean') {
+            state.autoEnabled[key] = parsed.autoEnabled[key];
+          }
+        }
         state.autoUpgradeUnlocked = Boolean(parsed.autoUpgradeUnlocked);
         state.notationMode = parsed.notationMode === 'suffix' ? 'suffix' : 'sci';
-        state.lastSavedTime = Number(parsed.lastSavedTime) || Date.now();
+        const lastSavedTime = Number(parsed.lastSavedTime);
+        state.lastSavedTime = Number.isFinite(lastSavedTime) && lastSavedTime > 0 ? lastSavedTime : Date.now();
 
         handleOfflineProgress();
       } catch (e) {
