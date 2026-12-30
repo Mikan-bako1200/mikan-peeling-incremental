@@ -364,7 +364,7 @@
           return new BN(val.m, val.e);
         }
         const n = Number(val);
-        if (!Number.isFinite(n) || n === 0) return new BN(0, 0);
+        if (Number.isNaN(n) || n === 0) return new BN(0, 0);
         return new BN(n, 0);
       }
 
@@ -375,16 +375,27 @@
       }
 
       normalize() {
-        if (!Number.isFinite(this.m) || !Number.isFinite(this.e) || this.m === 0) {
+        if (Number.isNaN(this.m) || Number.isNaN(this.e) || this.m === 0) {
           this.m = 0;
           this.e = 0;
           return this;
+        }
+        if (!Number.isFinite(this.m)) {
+          this.m = Math.sign(this.m);
+          this.e = Number.MAX_VALUE;
+          return this;
+        }
+        if (!Number.isFinite(this.e)) {
+          this.e = this.e > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE;
         }
         const absM = Math.abs(this.m);
         if (absM >= 10 || absM < 1) {
           const shift = Math.floor(Math.log10(absM));
           this.m /= Math.pow(10, shift);
           this.e += shift;
+        }
+        if (!Number.isFinite(this.e)) {
+          this.e = this.e > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE;
         }
         if (this.m === 0) this.e = 0;
         return this;
@@ -435,12 +446,27 @@
         return new BN(this.m * b.m, this.e + b.e);
       }
 
+      div(other) {
+        const b = BN.from(other);
+        if (this.m === 0 || b.m === 0) return new BN(0, 0);
+        return new BN(this.m / b.m, this.e - b.e);
+      }
+
       pow(expNum) {
         if (this.m <= 0) return new BN(0, 0);
         if (expNum === 0) return new BN(1, 0);
         if (expNum === 1) return this.clone();
-        const log10Val = (Math.log10(this.m) + this.e) * expNum;
-        if (!Number.isFinite(log10Val)) return new BN(0, 0);
+        const logBase = Math.log10(this.m) + this.e;
+        if (Number.isNaN(expNum) || Number.isNaN(logBase)) return new BN(0, 0);
+        if (!Number.isFinite(expNum)) {
+          const direction = Math.sign(logBase) * Math.sign(expNum);
+          return direction > 0 ? new BN(1, Number.MAX_VALUE)
+            : direction < 0 ? new BN(0, 0)
+              : new BN(1, 0);
+        }
+        const log10Val = logBase * expNum;
+        if (log10Val === Infinity) return new BN(1, Number.MAX_VALUE);
+        if (log10Val === -Infinity) return new BN(0, 0);
         const newE = Math.floor(log10Val);
         const newM = Math.pow(10, log10Val - newE);
         return new BN(newM, newE);
@@ -461,6 +487,9 @@
     }
 
     function formatBN(val, notationMode = state.notationMode, decimals = 2) {
+      if (typeof val === 'number' && !Number.isFinite(val)) {
+        return Number.isNaN(val) ? 'NaN' : (val < 0 ? '-∞' : '∞');
+      }
       const b = BN.from(val);
       if (b.m === 0) return '0';
 
@@ -567,9 +596,12 @@
         costScale: 1.75,
         effectText: (lvl) => {
           if (lvl === 0) return '未導入';
-          const rate = getAutoPeelRate().toNumber();
-          if (rate < 1) return `${rate.toFixed(2)}/s (${(1 / rate).toFixed(1)}s)`;
-          return `${formatBN(getAutoPeelRate())}/s`;
+          const rate = getAutoPeelRate();
+          if (rate.lt(1)) {
+            const rateNum = rate.toNumber();
+            return `${rateNum.toFixed(2)}/s (${(1 / rateNum).toFixed(1)}s)`;
+          }
+          return `${formatBN(rate)}/s`;
         }
       },
       {
@@ -584,7 +616,7 @@
         name: '自動出荷システム',
         baseCost: new BN(2.5, 3),
         costScale: 1.85,
-        effectText: (lvl) => lvl === 0 ? '未導入' : `${formatBN(lvl * 1.5)} 回/s`
+        effectText: (lvl) => lvl === 0 ? '未導入' : `${formatBN(new BN(lvl, 0).mul(1.5))} 回/s`
       },
       {
         id: 'expBoost',
@@ -907,12 +939,17 @@
         autoPeelBar.classList.remove('animate-pulse');
         autoPeelText.textContent = '待機中';
       } else {
-        const rateNum = getAutoPeelRate().toNumber();
-        if (rateNum >= 2.0) {
+        const rate = getAutoPeelRate();
+        if (rate.gte(1000000)) {
+          autoPeelBar.style.width = '100%';
+          autoPeelBar.classList.add('animate-pulse');
+          autoPeelText.textContent = '超高速稼働中';
+        } else if (rate.gte(2)) {
           autoPeelBar.style.width = '100%';
           autoPeelBar.classList.add('animate-pulse');
           autoPeelText.textContent = '高速稼働中';
         } else {
+          const rateNum = rate.toNumber();
           autoPeelBar.classList.remove('animate-pulse');
           const frac = Math.max(0, Math.min(0.9999, peelBuffer.toNumber()));
           const pct = Math.floor(frac * 100);
@@ -1018,9 +1055,9 @@
     let lastTime = performance.now();
     let autoSaveTimer = 0;
     let uiRefreshTimer = 0;
-    let buyAccum = 0;
+    let buyAccum = new BN(0, 0);
     let peelBuffer = new BN(0, 0);
-    let sellAccum = 0;
+    let sellAccum = new BN(0, 0);
     let autoUpgTimer = 0;
 
     function gameLoop(now) {
@@ -1028,13 +1065,19 @@
       lastTime = now;
 
       if (state.upgrades.autoBuy > 0 && state.autoEnabled.buy) {
-        buyAccum += getAutoBuyRate().toNumber() * dt;
-        const times = Math.min(20, Math.floor(buyAccum));
-        if (times > 0) {
-          buyAccum -= times;
-          for (let i = 0; i < times; i++) {
-            if (!buyStock()) break;
+        buyAccum = buyAccum.add(getAutoBuyRate().mul(dt));
+        const times = buyAccum.floor();
+        if (times.gt(0)) {
+          const batchCost = getBuyCost();
+          const affordableTimes = state.yen.div(batchCost).floor();
+          const purchaseTimes = BN.min(times, affordableTimes);
+          if (purchaseTimes.gt(0)) {
+            const totalCost = batchCost.mul(purchaseTimes).floor();
+            if (spendYen(totalCost)) {
+              state.rawMikan = state.rawMikan.add(getBuyBatchSize().mul(purchaseTimes).floor());
+            }
           }
+          buyAccum = buyAccum.sub(times);
         }
       }
 
@@ -1056,9 +1099,9 @@
       lastPeelSpeedPerSec = (autoPeelRate.gt(0) && state.rawMikan.gt(0)) ? autoPeelRate : new BN(0, 0);
 
       if (state.upgrades.autoSell > 0 && state.autoEnabled.sell && state.peeledMikan.gt(0)) {
-        sellAccum += state.upgrades.autoSell * 1.5 * dt;
-        if (sellAccum >= 1) {
-          sellAccum -= Math.floor(sellAccum);
+        sellAccum = sellAccum.add(new BN(state.upgrades.autoSell, 0).mul(1.5 * dt));
+        if (sellAccum.gte(1)) {
+          sellAccum = sellAccum.sub(sellAccum.floor());
           sellAllPeeled();
         }
       }
