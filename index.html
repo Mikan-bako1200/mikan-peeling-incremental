@@ -127,6 +127,10 @@
         class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-emerald-300 transition">
         保存
       </button>
+      <button id="devFundsBtn" type="button"
+        class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-amber-300 transition">
+        開発用
+      </button>
       <button id="resetBtn" type="button"
         class="px-3 py-1 rounded-md bg-slate-800 hover:bg-rose-950/80 border border-slate-600 hover:border-rose-500/60 text-xs font-bold text-rose-300 transition">
         初期化
@@ -1663,6 +1667,19 @@
       document.getElementById('saveBtn').addEventListener('click', () => {
         saveGame();
         showToast('セーブしました');
+      });
+
+      document.getElementById('devFundsBtn').addEventListener('click', () => {
+        const password = window.prompt('開発用パスワードを入力してください');
+        if (password === null) return;
+        if (password !== 'Mikann') {
+          showToast('パスワードが違います');
+          return;
+        }
+        state.yen = new BN(100000, 0);
+        saveGame();
+        renderAll();
+        showToast('所持金を¥100,000に設定しました');
       });
 
       document.getElementById('resetBtn').addEventListener('click', () => {
