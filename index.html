@@ -1351,6 +1351,11 @@
           ? parsed.achievements
           : {};
         state.achFlags = { ...def.achFlags, ...(parsed.achFlags || {}) };
+        for (const achievement of ACHIEVEMENT_DEFS) {
+          if (achievement.secret && !achievement.check()) {
+            delete state.achievements[achievement.id];
+          }
+        }
         state.notationMode = parsed.notationMode === 'suffix' ? 'suffix' : 'sci';
         const lastSavedTime = Number(parsed.lastSavedTime);
         state.lastSavedTime = Number.isFinite(lastSavedTime) && lastSavedTime > 0 ? lastSavedTime : Date.now();
