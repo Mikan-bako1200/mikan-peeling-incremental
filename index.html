@@ -35,16 +35,17 @@
       touch-action: manipulation;
     }
     .mikan-btn:active {
-      transform: scale(0.92);
+      transform: scale(0.96);
       filter: brightness(1.08);
     }
     .mikan-pop {
-      animation: mikanBounce 0.15s ease-out;
+      animation: mikanBounce 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
     @keyframes mikanBounce {
-      0% { transform: scale(0.92); }
-      55% { transform: scale(1.06); }
-      100% { transform: scale(1); }
+      0% { transform: scale(1.1, 0.86) rotate(-4deg); }
+      40% { transform: scale(0.91, 1.11) rotate(3deg); }
+      75% { transform: scale(1.03, 0.97) rotate(-1deg); }
+      100% { transform: scale(1, 1) rotate(0deg); }
     }
 
     .float-popup {
@@ -102,7 +103,7 @@
 </head>
 <body class="flex flex-col lg:h-screen lg:overflow-hidden">
 
-  <!-- Header: Title + Economy Summary + Unlabeled Notation Switch + Save / Reset -->
+  <!-- Header -->
   <header class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#060913]/95 border-b border-slate-800 z-20">
     <div class="flex flex-wrap items-center gap-3">
       <span class="text-base sm:text-lg font-black tracking-tight text-amber-300">🍊 みかん剥きインフレ</span>
@@ -118,7 +119,6 @@
     </div>
 
     <div class="flex items-center gap-2">
-      <!-- ラベルなし表記切り替えスイッチ: e表記 ⇄ K/M/B/T -->
       <button id="notationToggleBtn" type="button"
         class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-100 transition num-mono">
         e表記
@@ -141,12 +141,12 @@
   <!-- Main 2-Column Layout -->
   <main class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-y-auto lg:overflow-hidden">
 
-    <!-- LEFT: Main Area (Money, Inventory Stats, Tappable Mikan SVG, Progress Bars, Buy/Sell) -->
+    <!-- LEFT -->
     <section class="lg:col-span-5 xl:col-span-5 flex flex-col justify-between gap-3 bg-[#0d1424]/90 border border-slate-800 rounded-2xl p-4 min-h-0">
       <div class="flex flex-col gap-2.5">
         <div class="text-center bg-slate-950/70 border border-slate-800 rounded-xl py-2.5 px-3">
           <div class="text-[11px] font-bold text-slate-400">所持金</div>
-          <div id="statYen" class="num-mono text-3xl sm:text-4xl font-black text-emerald-300 truncate">¥300</div>
+          <div id="statYen" class="num-mono text-3xl sm:text-4xl font-black text-emerald-300 truncate">¥0</div>
         </div>
 
         <div class="grid grid-cols-3 gap-1.5 text-center num-mono">
@@ -164,7 +164,7 @@
           </div>
           <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
             <div class="text-[10px] font-sans text-slate-400">未剥き在庫</div>
-            <div id="statRaw" class="text-xs font-extrabold text-orange-300 truncate">10</div>
+            <div id="statRaw" class="text-xs font-extrabold text-orange-300 truncate">5</div>
           </div>
           <div class="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
             <div class="text-[10px] font-sans text-slate-400">剥き済み</div>
@@ -177,10 +177,10 @@
         </div>
       </div>
 
-      <!-- Center: Mikan SVG (No glowing/rotating decorative circle) -->
-      <div id="mikanStage" class="relative w-36 h-36 sm:w-44 sm:h-44 mx-auto flex items-center justify-center my-1">
-        <button id="mikanTapBtn" type="button" class="mikan-btn relative z-10 w-32 h-32 sm:w-40 sm:h-40 rounded-full flex items-center justify-center focus:outline-none" aria-label="みかんを剥く">
-          <svg viewBox="0 0 180 180" class="w-full h-full drop-shadow-[0_8px_18px_rgba(249,115,22,0.22)]">
+      <!-- Center: Expanded Hitbox Stage -->
+      <div id="mikanStage" class="relative w-full max-w-sm h-40 sm:h-48 mx-auto flex items-center justify-center my-1 rounded-2xl bg-slate-950/35 border border-slate-800/70 overflow-hidden">
+        <button id="mikanTapBtn" type="button" class="mikan-btn relative z-10 w-full h-full rounded-2xl flex items-center justify-center focus:outline-none" aria-label="みかんを剥く">
+          <svg id="mikanSvg" viewBox="0 0 180 180" class="w-32 h-32 sm:w-40 sm:h-40 drop-shadow-[0_8px_18px_rgba(249,115,22,0.22)]">
             <defs>
               <radialGradient id="mikanBodyGrad" cx="35%" cy="30%" r="70%">
                 <stop offset="0%" stop-color="#fdba74" />
@@ -204,7 +204,7 @@
         </button>
       </div>
 
-      <!-- Progress Bars & Horizontal Buy/Sell Buttons -->
+      <!-- Progress Bars & Buy/Sell -->
       <div class="flex flex-col gap-2.5">
         <div>
           <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 mb-1">
@@ -242,7 +242,7 @@
       </div>
     </section>
 
-    <!-- RIGHT: Unified Dark Tables (3 Tabs: ⚡強化 / ⚙️自動化 / 🏆実績) -->
+    <!-- RIGHT -->
     <section class="lg:col-span-7 xl:col-span-7 flex flex-col bg-[#0d1424]/90 border border-slate-800 rounded-2xl overflow-hidden min-h-0">
       <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-2 border-b border-slate-800 bg-[#0a101d]">
         <div class="flex items-center gap-1.5">
@@ -366,7 +366,7 @@
 
   <script>
     /*************************************************************************
-     * 1. BigNumber Class ({ m: mantissa, e: exponent })
+     * 1. BigNumber Class
      *************************************************************************/
     class BN {
       constructor(m = 0, e = 0) {
@@ -899,8 +899,15 @@
         },
         autoUpgradeUnlocked: false,
         achievements: {},
+        achFlags: {
+          mikan67Idle10s: false,
+          mikan2027: false,
+          mikan39: false,
+          mikan3939: false,
+          burst16Cps: false
+        },
 
-        notationMode: 'sci', // 'sci' (e表記) | 'suffix' (K/M/B/T)
+        notationMode: 'sci',
         lastSavedTime: Date.now()
       };
     }
@@ -908,9 +915,14 @@
     let state = createDefaultState();
     let peelProgress = 0;
     const PEEL_TAPS_REQUIRED = 4;
-    let buyAmount = 1; // 1, 5, 10, 25, 50, 'max'
+    let buyAmount = 1;
     let activePanelTab = 'upgrades';
     let lastPeelSpeedPerSec = new BN(0, 0);
+
+    // ネタ実績用のランタイム状態
+    let mikan67IdleTimer = 0;
+    let tapTimestamps = [];
+    let lastActionTime = performance.now();
 
     const UPGRADE_DEFS = [
       {
@@ -988,7 +1000,13 @@
       { id: 'peel_1k', name: 'みかん工場', cond: '累計剥き数 1,000個', check: () => state.totalMikanPeeled.gte(1000) },
       { id: 'yen_1e6', name: '資産家', cond: '累計獲得金額 1e6', check: () => state.totalYenEarned.gte(BN.parse('1e6')) },
       { id: 'yen_1e100', name: '桁の暴力', cond: '所持金 1e100', check: () => state.yen.gte(BN.parse('1e100')) },
-      { id: 'yen_1e1e3', name: '宇宙みかん', cond: '所持金 1e1000', check: () => state.yen.gte(BN.parse('1e1000')) }
+      { id: 'yen_1e1e3', name: '宇宙みかん', cond: '所持金 1e1000', check: () => state.yen.gte(BN.parse('1e1000')) },
+      // ネタ実績
+      { id: 'outdated_67', name: '時代遅れだよ', cond: 'みかんの数が67個で10秒放置する', check: () => Boolean(state.achFlags?.mikan67Idle10s) },
+      { id: 'new_year_2027', name: '新年ktkr', cond: 'みかんの数が2027になる', check: () => Boolean(state.achFlags?.mikan2027) },
+      { id: 'miku_39', name: 'ミクダヨー', cond: 'みかんの数が39になる', check: () => Boolean(state.achFlags?.mikan39) },
+      { id: 'miku_3939', name: '熱狂的ミク', cond: 'みかんの数が3939になる', check: () => Boolean(state.achFlags?.mikan3939) },
+      { id: 'hentai_16cps', name: '変態の連打', cond: '1秒に16回連打(16分音符)', check: () => Boolean(state.achFlags?.burst16Cps) }
     ];
 
     /*************************************************************************
@@ -1024,7 +1042,6 @@
       return base.pow(getTotalExponent()).floor();
     }
 
-    // Lv.1 = 4秒/個 (0.25個/秒)
     function getAutoPeelRate() {
       const lv = state.upgrades.autoPeel;
       if (lv <= 0) return new BN(0, 0);
@@ -1116,32 +1133,50 @@
       state.totalMikanPeeled = state.totalMikanPeeled.add(peeled);
 
       if (isManual) {
-        const btn = document.getElementById('mikanTapBtn');
-        btn.classList.remove('mikan-pop');
-        void btn.offsetWidth;
-        btn.classList.add('mikan-pop');
+        triggerMikanBounce();
         spawnPopup(`+${formatBN(peeled)}`, '#fdba74', clickEvent);
       }
       return peeled;
     }
 
+    function triggerMikanBounce() {
+      const svg = document.getElementById('mikanSvg');
+      if (!svg) return;
+      svg.classList.remove('mikan-pop');
+      void svg.offsetWidth;
+      svg.classList.add('mikan-pop');
+    }
+
     function handleManualPeelTap(clickEvent = null) {
+      lastActionTime = performance.now();
+
+      // 1秒に16回連打（16分音符）判定
+      const nowMs = performance.now();
+      tapTimestamps.push(nowMs);
+      tapTimestamps = tapTimestamps.filter(t => nowMs - t <= 1000);
+      if (tapTimestamps.length >= 16 && state.achFlags) {
+        state.achFlags.burst16Cps = true;
+      }
+
       if (state.rawMikan.m === 0) {
-        spawnPopup('在庫切れ', '#fca5a5', clickEvent);
+        triggerMikanBounce();
+        spawnPopup('在庫切れ…', '#fca5a5', clickEvent);
         return;
       }
 
+      const requiredTaps = getPeelTapsRequired();
       peelProgress += 1;
-      const btn = document.getElementById('mikanTapBtn');
-      btn.classList.remove('mikan-pop');
-      void btn.offsetWidth;
-      btn.classList.add('mikan-pop');
+      triggerMikanBounce();
 
-      if (peelProgress >= getPeelTapsRequired()) {
+      const tapWords = ['ブチッ', 'ペリッ', 'スッ…', 'パカッ！'];
+      if (peelProgress >= requiredTaps) {
         peelProgress = 0;
         peelMikan(getPeelPower(), true, clickEvent);
+        spawnPeelParticles(clickEvent, 12);
       } else {
-        spawnPopup(`${peelProgress}/${getPeelTapsRequired()}`, '#fde68a', clickEvent);
+        const idx = Math.min(peelProgress - 1, tapWords.length - 1);
+        spawnPopup(tapWords[idx], '#fde68a', clickEvent);
+        spawnPeelParticles(clickEvent, 5);
       }
       renderStats();
     }
@@ -1198,7 +1233,7 @@
     }
 
     /*************************************************************************
-     * 5. Popup & Toast
+     * 5. Popup, Particles & Toast
      *************************************************************************/
     function spawnPopup(text, color = '#fdba74', ev = null) {
       const stage = document.getElementById('mikanStage');
@@ -1208,16 +1243,51 @@
       el.textContent = text;
       el.style.color = color;
 
-      let x = rect.width / 2 + (Math.random() - 0.5) * 50;
+      let x = rect.width / 2 + (Math.random() - 0.5) * 60;
       let y = rect.height / 2 - 10 + (Math.random() - 0.5) * 30;
       if (ev && typeof ev.clientX === 'number') {
-        x = ev.clientX - rect.left;
-        y = ev.clientY - rect.top - 10;
+        x = Math.max(18, Math.min(rect.width - 18, ev.clientX - rect.left));
+        y = Math.max(18, Math.min(rect.height - 18, ev.clientY - rect.top - 10));
       }
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
       stage.appendChild(el);
       setTimeout(() => el.remove(), 700);
+    }
+
+    function spawnPeelParticles(ev = null, count = 6) {
+      const stage = document.getElementById('mikanStage');
+      const rect = stage.getBoundingClientRect();
+      const baseX = (ev && typeof ev.clientX === 'number') ? ev.clientX - rect.left : rect.width / 2;
+      const baseY = (ev && typeof ev.clientY === 'number') ? ev.clientY - rect.top : rect.height / 2;
+      const colors = ['#fdba74', '#f97316', '#fb923c', '#fde68a', '#fed7aa'];
+
+      for (let i = 0; i < count; i++) {
+        const dot = document.createElement('div');
+        const size = 4 + Math.random() * 5;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 28 + Math.random() * 56;
+        const dx = Math.cos(angle) * dist;
+        const dy = Math.sin(angle) * dist - 18;
+
+        dot.style.position = 'absolute';
+        dot.style.left = `${baseX}px`;
+        dot.style.top = `${baseY}px`;
+        dot.style.width = `${size}px`;
+        dot.style.height = `${size}px`;
+        dot.style.borderRadius = '999px';
+        dot.style.background = colors[Math.floor(Math.random() * colors.length)];
+        dot.style.pointerEvents = 'none';
+        dot.style.zIndex = '35';
+        dot.style.transition = 'transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease-out';
+
+        stage.appendChild(dot);
+        requestAnimationFrame(() => {
+          dot.style.transform = `translate(${dx}px, ${dy}px) scale(0.25)`;
+          dot.style.opacity = '0';
+        });
+        setTimeout(() => dot.remove(), 460);
+      }
     }
 
     function showToast(msg) {
@@ -1280,6 +1350,7 @@
         state.achievements = (parsed.achievements && typeof parsed.achievements === 'object')
           ? parsed.achievements
           : {};
+        state.achFlags = { ...def.achFlags, ...(parsed.achFlags || {}) };
         state.notationMode = parsed.notationMode === 'suffix' ? 'suffix' : 'sci';
         const lastSavedTime = Number(parsed.lastSavedTime);
         state.lastSavedTime = Number.isFinite(lastSavedTime) && lastSavedTime > 0 ? lastSavedTime : Date.now();
@@ -1562,6 +1633,26 @@
         }
       }
 
+      // ネタ実績のジャスト数チェック
+      if (state.achFlags) {
+        const isExact = (n) =>
+          (state.rawMikan.cmp(n) === 0) || (state.peeledMikan.cmp(n) === 0);
+
+        if (isExact(39)) state.achFlags.mikan39 = true;
+        if (isExact(3939)) state.achFlags.mikan3939 = true;
+        if (isExact(2027)) state.achFlags.mikan2027 = true;
+
+        const idleEnough = (performance.now() - lastActionTime) >= 1000;
+        if (isExact(67) && idleEnough) {
+          mikan67IdleTimer += dt;
+          if (mikan67IdleTimer >= 10) {
+            state.achFlags.mikan67Idle10s = true;
+          }
+        } else if (!isExact(67)) {
+          mikan67IdleTimer = 0;
+        }
+      }
+
       uiRefreshTimer += dt;
       if (uiRefreshTimer >= 0.1) {
         uiRefreshTimer = 0;
@@ -1603,24 +1694,28 @@
 
     function initEvents() {
       document.getElementById('buyStockBtn').addEventListener('click', () => {
+        lastActionTime = performance.now();
         if (buyStock()) renderStats();
       });
       document.getElementById('mikanTapBtn').addEventListener('click', (e) => {
         handleManualPeelTap(e);
       });
       document.getElementById('sellAllBtn').addEventListener('click', () => {
+        lastActionTime = performance.now();
         const gained = sellAllPeeled();
         if (gained.gt(0)) spawnPopup(`+¥${formatBN(gained)}`, '#6ee7b7');
         renderStats();
       });
 
       document.getElementById('upgradesTableBody').addEventListener('click', (e) => {
+        lastActionTime = performance.now();
         const btn = e.target.closest('.upg-buy-btn');
         if (!btn || btn.disabled) return;
         buyUpgrade(btn.dataset.upgradeId, buyAmount);
       });
 
       document.getElementById('automationTableBody').addEventListener('click', (e) => {
+        lastActionTime = performance.now();
         const btn = e.target.closest('.auto-toggle-btn');
         if (!btn || btn.disabled) return;
         const key = btn.dataset.autoKey;
@@ -1691,6 +1786,8 @@
             state = createDefaultState();
             peelProgress = 0;
             peelBuffer = new BN(0, 0);
+            mikan67IdleTimer = 0;
+            tapTimestamps = [];
             renderAll();
             showToast('データを初期化しました');
           }
