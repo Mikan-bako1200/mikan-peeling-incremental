@@ -1001,12 +1001,12 @@
       { id: 'yen_1e6', name: '資産家', cond: '累計獲得金額 1e6', check: () => state.totalYenEarned.gte(BN.parse('1e6')) },
       { id: 'yen_1e100', name: '桁の暴力', cond: '所持金 1e100', check: () => state.yen.gte(BN.parse('1e100')) },
       { id: 'yen_1e1e3', name: '宇宙みかん', cond: '所持金 1e1000', check: () => state.yen.gte(BN.parse('1e1000')) },
-      // ネタ実績
-      { id: 'outdated_67', name: '時代遅れだよ', cond: 'みかんの数が67個で10秒放置する', check: () => Boolean(state.achFlags?.mikan67Idle10s) },
-      { id: 'new_year_2027', name: '新年ktkr', cond: 'みかんの数が2027になる', check: () => Boolean(state.achFlags?.mikan2027) },
-      { id: 'miku_39', name: 'ミクダヨー', cond: 'みかんの数が39になる', check: () => Boolean(state.achFlags?.mikan39) },
-      { id: 'miku_3939', name: '熱狂的ミク', cond: 'みかんの数が3939になる', check: () => Boolean(state.achFlags?.mikan3939) },
-      { id: 'hentai_16cps', name: '変態の連打', cond: '1秒に16回連打(16分音符)', check: () => Boolean(state.achFlags?.burst16Cps) }
+      // ネタ実績（未達成時は？？？で隠す）
+      { id: 'outdated_67', name: '時代遅れだよ', cond: 'みかんの数が67個で10秒放置する', secret: true, check: () => Boolean(state.achFlags?.mikan67Idle10s) },
+      { id: 'new_year_2027', name: '新年ktkr', cond: 'みかんの数が2027になる', secret: true, check: () => Boolean(state.achFlags?.mikan2027) },
+      { id: 'miku_39', name: 'ミクダヨー', cond: 'みかんの数が39になる', secret: true, check: () => Boolean(state.achFlags?.mikan39) },
+      { id: 'miku_3939', name: '熱狂的ミク', cond: 'みかんの数が3939になる', secret: true, check: () => Boolean(state.achFlags?.mikan3939) },
+      { id: 'hentai_16cps', name: '変態の連打', cond: '1秒に16回連打(16分音符)', secret: true, check: () => Boolean(state.achFlags?.burst16Cps) }
     ];
 
     /*************************************************************************
@@ -1546,11 +1546,15 @@
 
       ACHIEVEMENT_DEFS.forEach(def => {
         const unlocked = Boolean(state.achievements[def.id]);
+        const masked = !unlocked && Boolean(def.secret);
+        const displayName = masked ? '？？？' : def.name;
+        const displayCond = masked ? '？？？' : def.cond;
+
         const tr = document.createElement('tr');
         tr.className = unlocked ? 'bg-amber-950/20 hover:bg-amber-950/30 transition' : 'hover:bg-slate-900/70 transition';
         tr.innerHTML = `
-          <td class="py-3 px-3 font-bold ${unlocked ? 'text-amber-300' : 'text-slate-400'}">${def.name}</td>
-          <td class="py-3 px-2 text-xs text-slate-300">${def.cond}</td>
+          <td class="py-3 px-3 font-bold ${unlocked ? 'text-amber-300' : 'text-slate-400'}">${displayName}</td>
+          <td class="py-3 px-2 text-xs ${masked ? 'text-slate-500' : 'text-slate-300'}">${displayCond}</td>
           <td class="py-3 px-3 text-right">
             <span class="inline-block px-2.5 py-1 rounded-md text-[11px] font-extrabold ${
               unlocked ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-800 text-slate-500'
