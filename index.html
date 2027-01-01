@@ -899,12 +899,14 @@
         },
         autoUpgradeUnlocked: false,
         achievements: {},
+        rescueCount: 0,
         achFlags: {
           mikan67Idle10s: false,
           mikan2027: false,
           mikan39: false,
           mikan3939: false,
-          burst16Cps: false
+          burst16Cps: false,
+          farmerRegular: false
         },
 
         notationMode: 'sci',
@@ -1007,7 +1009,8 @@
       { id: 'new_year_2027', name: '新年ktkr', cond: 'みかんの数が2027になる', secret: true, check: () => Boolean(state.achFlags?.mikan2027) },
       { id: 'miku_39', name: 'ミクダヨー', cond: 'みかんの数が39になる', secret: true, check: () => Boolean(state.achFlags?.mikan39) },
       { id: 'miku_3939', name: '熱狂的ミク', cond: 'みかんの数が3939になる', secret: true, check: () => Boolean(state.achFlags?.mikan3939) },
-      { id: 'hentai_16cps', name: '変態の連打', cond: '1秒に16回連打(16分音符)', secret: true, check: () => Boolean(state.achFlags?.burst16Cps) }
+      { id: 'hentai_16cps', name: '変態の連打', cond: '1秒に16回連打(16分音符)', secret: true, check: () => Boolean(state.achFlags?.burst16Cps) },
+      { id: 'farmer_regular', name: '農家さんの常連', cond: '優しいみかん農家さんに3回恵んでもらう', secret: true, check: () => Boolean(state.achFlags?.farmerRegular) }
     ];
 
     /*************************************************************************
@@ -1236,6 +1239,26 @@
       }
     }
 
+    // 資金ショート時は農家さんが未剥きみかんを10個支給する。
+    let rescueCooldown = 0;
+
+    function checkBankruptcyRescue(now) {
+      if (now < rescueCooldown) return;
+      if (!state.rawMikan.lte(0) || !state.peeledMikan.lte(0) || !state.yen.lt(getBuyCost())) return;
+
+      state.rawMikan = state.rawMikan.add(10);
+      state.rescueCount = Math.min(Number.MAX_SAFE_INTEGER, (state.rescueCount || 0) + 1);
+      rescueCooldown = now + 1500;
+      if (state.rescueCount >= 3) state.achFlags.farmerRegular = true;
+      renderStats();
+      checkAchievements();
+      // 実績解除通知がある場合はそちらを優先する。
+      if (!state.achievements.farmer_regular || state.rescueCount !== 3) {
+        showToast('優しいみかん農家さんがみかんを10個恵んでくれたよ');
+      }
+      saveGame();
+    }
+
     /*************************************************************************
      * 5. Popup, Particles & Toast
      *************************************************************************/
@@ -1355,6 +1378,11 @@
           ? parsed.achievements
           : {};
         state.achFlags = { ...def.achFlags, ...(parsed.achFlags || {}) };
+        const restoredRescueCount = Number(parsed.rescueCount);
+        state.rescueCount = Number.isFinite(restoredRescueCount)
+          ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(restoredRescueCount)))
+          : 0;
+        if (state.rescueCount >= 3) state.achFlags.farmerRegular = true;
         for (const achievement of ACHIEVEMENT_DEFS) {
           if (achievement.secret && !achievement.check()) {
             delete state.achievements[achievement.id];
@@ -1680,6 +1708,7 @@
         saveGame();
       }
 
+      checkBankruptcyRescue(now);
       requestAnimationFrame(gameLoop);
     }
 
@@ -1801,6 +1830,7 @@
             peelBuffer = new BN(0, 0);
             mikan67IdleTimer = 0;
             tapTimestamps = [];
+            rescueCooldown = 0;
             renderAll();
             showToast('データを初期化しました');
           }
